@@ -1,0 +1,765 @@
+const express = require('express');
+const cors = require('cors');
+const multer = require('multer');
+const path = require('path');
+const fs = require('fs');
+const pool = require('./db');
+require('dotenv').config();
+
+const app = express();
+app.use(cors());
+app.use(express.json({ limit: '20mb' }));
+
+const uploadDir = path.join(__dirname, 'uploads');
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir, { recursive: true });
+}
+app.use('/uploads', express.static(uploadDir));
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, uploadDir),
+  filename: (req, file, cb) => {
+    const safeName = `${Date.now()}-${file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    cb(null, safeName);
+  },
+});
+const upload = multer({ storage, limits: { fileSize: 150 * 1024 * 1024 } });
+
+async function initDatabase() {
+  const alters = [
+    'ALTER TABLE farmers ADD COLUMN province VARCHAR(100) NULL',
+    'ALTER TABLE farmers ADD COLUMN gender VARCHAR(20) DEFAULT "Male"',
+    'ALTER TABLE farmers ADD COLUMN marital_status VARCHAR(30) DEFAULT "Single"',
+    'ALTER TABLE farmers ADD COLUMN bank_name VARCHAR(100) NULL',
+    'ALTER TABLE farmers ADD COLUMN account_number VARCHAR(50) NULL',
+    'ALTER TABLE farm_mappings ADD COLUMN city VARCHAR(100) NULL',
+    'ALTER TABLE purchases ADD COLUMN city VARCHAR(100) NULL',
+    'ALTER TABLE purchases ADD COLUMN lot_code VARCHAR(40) NULL',
+    'ALTER TABLE trainings ADD COLUMN city VARCHAR(100) NULL',
+    'ALTER TABLE surveys ADD COLUMN city VARCHAR(100) NULL',
+    'ALTER TABLE surveys ADD COLUMN survey_title VARCHAR(150) NULL',
+    'ALTER TABLE surveys ADD COLUMN answers JSON NULL',
+    'ALTER TABLE processing_batches ADD COLUMN city VARCHAR(100) NULL',
+    'ALTER TABLE processing_batches ADD COLUMN processing_center VARCHAR(120) NULL',
+    'ALTER TABLE processing_batches ADD COLUMN processed_product VARCHAR(120) NULL',
+    'ALTER TABLE processing_batches ADD COLUMN package_unit VARCHAR(30) DEFAULT "kg"',
+    'ALTER TABLE processing_batches ADD COLUMN bag_code VARCHAR(40) NULL',
+    'ALTER TABLE processing_batches ADD COLUMN bag_status VARCHAR(40) DEFAULT "OK"',
+    'ALTER TABLE processing_batches ADD COLUMN issue_note TEXT NULL',
+  ];
+
+  for (const sql of alters) {
+    try {
+      await pool.query(sql);
+    } catch {
+      // Ignore if column already exists
+    }
+  }
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS app_releases (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      version VARCHAR(30) NOT NULL,
+      release_notes TEXT,
+      file_name VARCHAR(255) NOT NULL,
+      file_url VARCHAR(255) NOT NULL,
+      file_size_mb DECIMAL(10, 2) DEFAULT 0,
+      uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS processing_centers (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      name VARCHAR(120) NOT NULL UNIQUE,
+      city VARCHAR(100) NOT NULL
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS purchase_bags (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      client_uuid VARCHAR(64) NOT NULL UNIQUE,
+      bag_code VARCHAR(40) NOT NULL UNIQUE,
+      purchase_uuid VARCHAR(64) NOT NULL,
+      farmer_code VARCHAR(30) NOT NULL,
+      city VARCHAR(100) NULL,
+      produce_name VARCHAR(100) NOT NULL,
+      bag_number INT NOT NULL,
+      weight_kg DECIMAL(10, 2) NOT NULL,
+      price_per_kg DECIMAL(10, 2) NOT NULL,
+      bag_status VARCHAR(40) DEFAULT 'Bought',
+      issue_note TEXT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_bag_code (bag_code),
+      INDEX idx_bag_farmer (farmer_code)
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS locations (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      province VARCHAR(100) NOT NULL,
+      city VARCHAR(100) NOT NULL,
+      ward VARCHAR(100) NOT NULL,
+      UNIQUE KEY unique_loc (province, city, ward)
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS products (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      name VARCHAR(100) NOT NULL UNIQUE,
+      price_per_kg DECIMAL(10, 2) NOT NULL,
+      active BOOLEAN DEFAULT TRUE
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS processed_products (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      name VARCHAR(120) NOT NULL UNIQUE,
+      source_crop VARCHAR(100) NOT NULL,
+      unit VARCHAR(30) DEFAULT 'Litres'
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS training_catalog (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      title VARCHAR(150) NOT NULL UNIQUE,
+      description TEXT,
+      material_content LONGTEXT NULL,
+      material_file_name VARCHAR(255) NULL,
+      material_file_url VARCHAR(255) NULL,
+      material_file_type VARCHAR(100) NULL
+    )
+  `);
+
+  const trainingAlters = [
+    'ALTER TABLE training_catalog ADD COLUMN material_content LONGTEXT NULL',
+    'ALTER TABLE training_catalog ADD COLUMN material_file_name VARCHAR(255) NULL',
+    'ALTER TABLE training_catalog ADD COLUMN material_file_url VARCHAR(255) NULL',
+    'ALTER TABLE training_catalog ADD COLUMN material_file_type VARCHAR(100) NULL',
+  ];
+  for (const sql of trainingAlters) {
+    try {
+      await pool.query(sql);
+    } catch {
+      // Ignore if exists
+    }
+  }
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS field_agents (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      username VARCHAR(60) NOT NULL UNIQUE,
+      password VARCHAR(60) NOT NULL,
+      full_name VARCHAR(100) NOT NULL,
+      province VARCHAR(100) NOT NULL,
+      city VARCHAR(100) NOT NULL
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS survey_templates (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      title VARCHAR(150) NOT NULL UNIQUE,
+      questions JSON NOT NULL
+    )
+  `);
+
+  const [[{ locCount }]] = await pool.query('SELECT COUNT(*) AS locCount FROM locations');
+  if (locCount === 0) {
+    await pool.query(`
+      INSERT IGNORE INTO locations (province, city, ward) VALUES
+      ('Mashonaland East', 'Murewa', 'Ward 1 - Murewa Centre'),
+      ('Mashonaland East', 'Murewa', 'Ward 4 - Nyadire'),
+      ('Mashonaland West', 'Kadoma', 'Ward 2 - Rimuka'),
+      ('Mashonaland West', 'Kadoma', 'Ward 5 - Eiffel Flats')
+    `);
+  }
+
+  const [[{ centerCount }]] = await pool.query('SELECT COUNT(*) AS centerCount FROM processing_centers');
+  if (centerCount === 0) {
+    await pool.query(`
+      INSERT IGNORE INTO processing_centers (name, city) VALUES
+      ('Kadoma Central Processing Center', 'Kadoma'),
+      ('Murewa Processing Depot', 'Murewa')
+    `);
+  }
+
+  const [[{ prodCount }]] = await pool.query('SELECT COUNT(*) AS prodCount FROM products');
+  if (prodCount === 0) {
+    await pool.query(`
+      INSERT IGNORE INTO products (name, price_per_kg) VALUES
+      ('Rosella', 2.50),
+      ('Marula', 1.80)
+    `);
+  }
+
+  const [[{ procProdCount }]] = await pool.query('SELECT COUNT(*) AS procProdCount FROM processed_products');
+  if (procProdCount === 0) {
+    await pool.query(`
+      INSERT IGNORE INTO processed_products (name, source_crop, unit) VALUES
+      ('Rosella Oil', 'Rosella', 'Litres'),
+      ('Dried Rosella Tea', 'Rosella', 'kg'),
+      ('Marula Oil', 'Marula', 'Litres'),
+      ('Baobab Powder', 'Baobab', 'kg')
+    `);
+  }
+
+  const [[{ agentCount }]] = await pool.query('SELECT COUNT(*) AS agentCount FROM field_agents');
+  if (agentCount === 0) {
+    await pool.query(`
+      INSERT IGNORE INTO field_agents (username, password, full_name, province, city) VALUES
+      ('murewa', '1234', 'Murewa Phone', 'Mashonaland East', 'Murewa'),
+      ('kadoma', '1234', 'Kadoma Phone', 'Mashonaland West', 'Kadoma')
+    `);
+  }
+}
+
+app.get('/api/health', async (req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ status: 'ok', message: 'Backend & MySQL connected' });
+  } catch (err) {
+    res.status(500).json({ status: 'error', error: err.message });
+  }
+});
+
+// ================= APP RELEASES & LATEST APK DOWNLOAD =================
+app.get('/api/app-version', async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT * FROM app_releases ORDER BY id DESC');
+    res.json({
+      latest: rows[0] || null,
+      history: rows,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/app-releases', upload.single('apk'), async (req, res) => {
+  const { version, release_notes } = req.body;
+  if (!req.file || !version) {
+    return res.status(400).json({ error: 'Version number and APK file are required.' });
+  }
+  const sizeMb = (req.file.size / (1024 * 1024)).toFixed(2);
+  try {
+    await pool.query(
+      `INSERT INTO app_releases (version, release_notes, file_name, file_url, file_size_mb)
+       VALUES (?, ?, ?, ?, ?)`,
+      [version.trim(), release_notes || '', req.file.originalname, `/uploads/${req.file.filename}`, sizeMb]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/app-releases/:id', async (req, res) => {
+  await pool.query('DELETE FROM app_releases WHERE id = ?', [req.params.id]);
+  res.json({ success: true });
+});
+
+app.get('/download/latest.apk', async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT * FROM app_releases ORDER BY id DESC LIMIT 1');
+    if (rows.length === 0) {
+      // Fallback to PWA install page if no APK file uploaded yet
+      return res.redirect('/app/');
+    }
+    const latest = rows[0];
+    const filePath = path.join(__dirname, latest.file_url);
+    if (!fs.existsSync(filePath)) {
+      return res.redirect('/app/');
+    }
+    res.download(filePath, `AgriConnect-v${latest.version}.apk`);
+  } catch (err) {
+    res.status(500).send(err.message);
+  }
+});
+
+// ================= MOBILE LOGIN & CONFIG =================
+app.post('/api/login', async (req, res) => {
+  const { username, password } = req.body;
+  try {
+    const [agents] = await pool.query(
+      'SELECT id, username, full_name, province, city FROM field_agents WHERE username = ? AND password = ?',
+      [(username || '').trim().toLowerCase(), password]
+    );
+    if (agents.length === 0) {
+      return res.status(401).json({ success: false, message: 'Invalid username or password' });
+    }
+    const agent = agents[0];
+
+    const [wards] = await pool.query('SELECT * FROM locations WHERE city = ? ORDER BY ward ASC', [agent.city]);
+    const [products] = await pool.query('SELECT * FROM products WHERE active = 1 ORDER BY name ASC');
+    const [processedProducts] = await pool.query('SELECT * FROM processed_products ORDER BY name ASC');
+    const [processingCenters] = await pool.query('SELECT * FROM processing_centers ORDER BY name ASC');
+    const [trainings] = await pool.query('SELECT * FROM training_catalog ORDER BY title ASC');
+    const [farmers] = await pool.query('SELECT * FROM farmers WHERE city = ? ORDER BY created_at DESC', [agent.city]);
+    const [surveyTemplates] = await pool.query('SELECT * FROM survey_templates ORDER BY title ASC');
+    const [bags] = await pool.query('SELECT * FROM purchase_bags WHERE city = ? ORDER BY created_at DESC LIMIT 200', [agent.city]);
+
+    res.json({
+      success: true,
+      agent,
+      config: { wards, products, processedProducts, processingCenters, trainings, farmers, surveyTemplates, bags },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.get('/api/mobile-config', async (req, res) => {
+  const { city } = req.query;
+  try {
+    const [wards] = await pool.query('SELECT * FROM locations WHERE city = ? ORDER BY ward ASC', [city || '']);
+    const [products] = await pool.query('SELECT * FROM products WHERE active = 1 ORDER BY name ASC');
+    const [processedProducts] = await pool.query('SELECT * FROM processed_products ORDER BY name ASC');
+    const [processingCenters] = await pool.query('SELECT * FROM processing_centers ORDER BY name ASC');
+    const [trainings] = await pool.query('SELECT * FROM training_catalog ORDER BY title ASC');
+    const [farmers] = await pool.query('SELECT * FROM farmers WHERE city = ? ORDER BY created_at DESC', [city || '']);
+    const [surveyTemplates] = await pool.query('SELECT * FROM survey_templates ORDER BY title ASC');
+    const [bags] = await pool.query('SELECT * FROM purchase_bags WHERE city = ? ORDER BY created_at DESC LIMIT 200', [city || '']);
+
+    res.json({ wards, products, processedProducts, processingCenters, trainings, farmers, surveyTemplates, bags });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ================= HQ ADMIN CONSOLE ENDPOINTS =================
+app.get('/api/admin/config', async (req, res) => {
+  try {
+    const [locations] = await pool.query('SELECT * FROM locations ORDER BY province, city, ward');
+    const [products] = await pool.query('SELECT * FROM products ORDER BY name');
+    const [processedProducts] = await pool.query('SELECT * FROM processed_products ORDER BY name');
+    const [processingCenters] = await pool.query('SELECT * FROM processing_centers ORDER BY city, name');
+    const [trainings] = await pool.query('SELECT * FROM training_catalog ORDER BY title');
+    const [agents] = await pool.query('SELECT id, username, password, full_name, province, city FROM field_agents ORDER BY city');
+    const [surveyTemplates] = await pool.query('SELECT * FROM survey_templates ORDER BY title ASC');
+    const [appReleases] = await pool.query('SELECT * FROM app_releases ORDER BY id DESC');
+
+    res.json({ locations, products, processedProducts, processingCenters, trainings, agents, surveyTemplates, appReleases });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/processing-centers', async (req, res) => {
+  const { name, city } = req.body;
+  try {
+    await pool.query(
+      `INSERT INTO processing_centers (name, city) VALUES (?, ?)
+       ON DUPLICATE KEY UPDATE city = VALUES(city)`,
+      [name.trim(), city.trim()]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/processing-centers/:id', async (req, res) => {
+  await pool.query('DELETE FROM processing_centers WHERE id = ?', [req.params.id]);
+  res.json({ success: true });
+});
+
+app.post('/api/admin/products', async (req, res) => {
+  const { name, price_per_kg } = req.body;
+  try {
+    await pool.query(
+      `INSERT INTO products (name, price_per_kg) VALUES (?, ?)
+       ON DUPLICATE KEY UPDATE price_per_kg = VALUES(price_per_kg), active = 1`,
+      [name.trim(), Number(price_per_kg || 0)]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/admin/products/price', async (req, res) => {
+  const { id, price_per_kg } = req.body;
+  try {
+    await pool.query('UPDATE products SET price_per_kg = ? WHERE id = ?', [Number(price_per_kg), id]);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/products/:id', async (req, res) => {
+  await pool.query('DELETE FROM products WHERE id = ?', [req.params.id]);
+  res.json({ success: true });
+});
+
+app.post('/api/admin/processed-products', async (req, res) => {
+  const { name, source_crop, unit } = req.body;
+  try {
+    await pool.query(
+      `INSERT INTO processed_products (name, source_crop, unit) VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE source_crop = VALUES(source_crop), unit = VALUES(unit)`,
+      [name.trim(), source_crop.trim(), (unit || 'Litres').trim()]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/processed-products/:id', async (req, res) => {
+  await pool.query('DELETE FROM processed_products WHERE id = ?', [req.params.id]);
+  res.json({ success: true });
+});
+
+app.post('/api/admin/locations', async (req, res) => {
+  const { province, city, ward } = req.body;
+  try {
+    await pool.query(
+      'INSERT IGNORE INTO locations (province, city, ward) VALUES (?, ?, ?)',
+      [province.trim(), city.trim(), ward.trim()]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/locations/:id', async (req, res) => {
+  await pool.query('DELETE FROM locations WHERE id = ?', [req.params.id]);
+  res.json({ success: true });
+});
+
+app.post('/api/admin/trainings', upload.single('file'), async (req, res) => {
+  const { title, material_content } = req.body;
+  const fileName = req.file ? req.file.originalname : null;
+  const fileUrl = req.file ? `/uploads/${req.file.filename}` : null;
+  const fileType = req.file ? req.file.mimetype : null;
+
+  try {
+    await pool.query(
+      `INSERT INTO training_catalog (title, material_content, material_file_name, material_file_url, material_file_type)
+       VALUES (?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         material_content = VALUES(material_content),
+         material_file_name = COALESCE(VALUES(material_file_name), material_file_name),
+         material_file_url = COALESCE(VALUES(material_file_url), material_file_url),
+         material_file_type = COALESCE(VALUES(material_file_type), material_file_type)`,
+      [title.trim(), material_content || '', fileName, fileUrl, fileType]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/trainings/:id', async (req, res) => {
+  await pool.query('DELETE FROM training_catalog WHERE id = ?', [req.params.id]);
+  res.json({ success: true });
+});
+
+app.post('/api/admin/agents', async (req, res) => {
+  const { username, password, province, city } = req.body;
+  try {
+    const cleanCity = city.trim();
+    const deviceLabel = `${cleanCity} Phone`;
+    await pool.query(
+      `INSERT INTO field_agents (username, password, full_name, province, city)
+       VALUES (?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE password = VALUES(password), full_name = VALUES(full_name), province = VALUES(province), city = VALUES(city)`,
+      [username.trim().toLowerCase(), password, deviceLabel, province.trim(), cleanCity]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/agents/:id', async (req, res) => {
+  await pool.query('DELETE FROM field_agents WHERE id = ?', [req.params.id]);
+  res.json({ success: true });
+});
+
+app.post('/api/admin/surveys', async (req, res) => {
+  const { title, questions } = req.body;
+  try {
+    await pool.query(
+      `INSERT INTO survey_templates (title, questions) VALUES (?, ?)
+       ON DUPLICATE KEY UPDATE questions = VALUES(questions)`,
+      [title.trim(), JSON.stringify(questions || [])]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/surveys/:id', async (req, res) => {
+  await pool.query('DELETE FROM survey_templates WHERE id = ?', [req.params.id]);
+  res.json({ success: true });
+});
+
+app.put('/api/admin/bags/flag', async (req, res) => {
+  const { bag_code, bag_status, issue_note } = req.body;
+  try {
+    await pool.query(
+      'UPDATE purchase_bags SET bag_status = ?, issue_note = ? WHERE bag_code = ?',
+      [bag_status || 'Error / Rejected', issue_note || '', bag_code]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/sync', async (req, res) => {
+  const {
+    farmers = [],
+    mappings = [],
+    purchases = [],
+    trainings = [],
+    surveys = [],
+    processing = [],
+  } = req.body;
+
+  const syncedUuids = [];
+  const conn = await pool.getConnection();
+
+  try {
+    await conn.beginTransaction();
+
+    for (const f of farmers) {
+      await conn.query(
+        `INSERT IGNORE INTO farmers 
+        (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, farmer_type, ward, city, province, has_bank_details, bank_name, account_number)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          f.client_uuid, f.farmer_code, f.first_name, f.surname,
+          f.gender || 'Male', f.marital_status || 'Single', f.date_of_birth || '',
+          f.national_id, f.farmer_type || 'Organic', f.ward || '', f.city || '', f.province || '',
+          f.has_bank_details ? 1 : 0, f.bank_name || null, f.account_number || null,
+        ]
+      );
+      syncedUuids.push(f.client_uuid);
+    }
+
+    for (const m of mappings) {
+      await conn.query(
+        `INSERT IGNORE INTO farm_mappings (client_uuid, farmer_code, city, coordinates, point_count)
+         VALUES (?, ?, ?, ?, ?)`,
+        [m.client_uuid, m.farmer_code, m.city || '', JSON.stringify(m.coordinates || []), m.point_count || 0]
+      );
+      syncedUuids.push(m.client_uuid);
+    }
+
+    for (const p of purchases) {
+      await conn.query(
+        `INSERT IGNORE INTO purchases (client_uuid, farmer_code, city, lot_code, produce_name, weight_kg, price_per_kg, total_payment, purchased_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          p.client_uuid, p.farmer_code, p.city || '', p.lot_code || null,
+          p.produce_name || 'Rosella', p.weight_kg, p.price_per_kg, p.total_payment,
+          p.purchased_at || new Date().toISOString(),
+        ]
+      );
+
+      if (Array.isArray(p.bags_detail)) {
+        for (const b of p.bags_detail) {
+          await conn.query(
+            `INSERT IGNORE INTO purchase_bags
+            (client_uuid, bag_code, purchase_uuid, farmer_code, city, produce_name, bag_number, weight_kg, price_per_kg)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              b.client_uuid || `${p.client_uuid}-B${b.bag_number}`, b.bag_code, p.client_uuid,
+              p.farmer_code, p.city || '', p.produce_name || 'Rosella', b.bag_number, b.weight_kg, p.price_per_kg,
+            ]
+          );
+        }
+      }
+
+      syncedUuids.push(p.client_uuid);
+    }
+
+    for (const t of trainings) {
+      await conn.query(
+        `INSERT IGNORE INTO trainings (client_uuid, farmer_code, city, topic, trainer_name, training_date, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [t.client_uuid, t.farmer_code, t.city || '', t.topic, t.trainer_name || '', t.training_date || '', t.notes || '']
+      );
+      syncedUuids.push(t.client_uuid);
+    }
+
+    for (const s of surveys) {
+      await conn.query(
+        `INSERT IGNORE INTO surveys (client_uuid, farmer_code, city, survey_title, growth_stage, pest_pressure, answers, general_notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          s.client_uuid, s.farmer_code, s.city || '', s.survey_title || 'General Crop Survey',
+          s.growth_stage || 'N/A', s.pest_pressure || 'None', JSON.stringify(s.answers || {}), s.general_notes || '',
+        ]
+      );
+      syncedUuids.push(s.client_uuid);
+    }
+
+    for (const pr of processing) {
+      await conn.query(
+        `INSERT INTO processing_batches 
+         (client_uuid, batch_code, bag_code, farmer_code, city, processing_center, processed_product, intake_weighing, quality_grading, milling_drying, packaging, package_weight_kg, package_unit, dispatch_gmb, bag_status, issue_note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           bag_code = VALUES(bag_code), processing_center = VALUES(processing_center),
+           processed_product = VALUES(processed_product), intake_weighing = VALUES(intake_weighing),
+           quality_grading = VALUES(quality_grading), milling_drying = VALUES(milling_drying),
+           packaging = VALUES(packaging), package_weight_kg = VALUES(package_weight_kg),
+           package_unit = VALUES(package_unit), dispatch_gmb = VALUES(dispatch_gmb),
+           bag_status = VALUES(bag_status), issue_note = VALUES(issue_note)`,
+        [
+          pr.client_uuid, pr.batch_code, pr.bag_code || null, pr.farmer_code || '', pr.city || '',
+          pr.processing_center || 'Central Processing Center', pr.processed_product || 'Rosella Oil',
+          pr.intake_weighing ? 1 : 0, pr.quality_grading ? 1 : 0, pr.milling_drying ? 1 : 0,
+          pr.packaging ? 1 : 0, pr.package_weight_kg || 0, pr.package_unit || 'kg',
+          pr.dispatch_gmb ? 1 : 0, pr.bag_status || 'OK', pr.issue_note || null,
+        ]
+      );
+
+      if (pr.bag_code) {
+        const nextBagStatus =
+          pr.bag_status === 'Error' ? 'Error / Rejected' : pr.dispatch_gmb ? 'Dispatched' : 'Processed';
+        await conn.query(
+          'UPDATE purchase_bags SET bag_status = ?, issue_note = COALESCE(NULLIF(?, ""), issue_note) WHERE bag_code = ?',
+          [nextBagStatus, pr.issue_note || '', pr.bag_code]
+        );
+      }
+
+      syncedUuids.push(pr.client_uuid);
+    }
+
+    await conn.commit();
+    res.json({ success: true, syncedUuids });
+  } catch (err) {
+    await conn.rollback();
+    console.error('Sync Error:', err);
+    res.status(500).json({ success: false, error: err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+app.get('/api/dashboard', async (req, res) => {
+  const { city } = req.query;
+  const hasCity = city && city !== 'ALL';
+
+  try {
+    const [farmers] = hasCity
+      ? await pool.query('SELECT * FROM farmers WHERE city = ? ORDER BY created_at DESC', [city])
+      : await pool.query('SELECT * FROM farmers ORDER BY created_at DESC');
+
+    const [mappings] = await pool.query(
+      `SELECT m.*, f.first_name, f.surname, f.ward, COALESCE(NULLIF(m.city,''), f.city) AS resolved_city
+       FROM farm_mappings m
+       LEFT JOIN farmers f ON m.farmer_code = f.farmer_code
+       ${hasCity ? "WHERE COALESCE(NULLIF(m.city,''), f.city) = ?" : ''}
+       ORDER BY m.created_at DESC`,
+      hasCity ? [city] : []
+    );
+
+    const [purchases] = await pool.query(
+      `SELECT p.*, f.first_name, f.surname, f.ward, COALESCE(NULLIF(p.city,''), f.city) AS resolved_city
+       FROM purchases p
+       LEFT JOIN farmers f ON p.farmer_code = f.farmer_code
+       ${hasCity ? "WHERE COALESCE(NULLIF(p.city,''), f.city) = ?" : ''}
+       ORDER BY p.created_at DESC`,
+      hasCity ? [city] : []
+    );
+
+    const [bags] = await pool.query(
+      `SELECT b.*, f.first_name, f.surname, f.ward, f.national_id, COALESCE(NULLIF(b.city,''), f.city) AS resolved_city
+       FROM purchase_bags b
+       LEFT JOIN farmers f ON b.farmer_code = f.farmer_code
+       ${hasCity ? "WHERE COALESCE(NULLIF(b.city,''), f.city) = ?" : ''}
+       ORDER BY b.created_at DESC`,
+      hasCity ? [city] : []
+    );
+
+    const [trainings] = await pool.query(
+      `SELECT t.*, f.first_name, f.surname, f.ward, COALESCE(NULLIF(t.city,''), f.city) AS resolved_city
+       FROM trainings t
+       LEFT JOIN farmers f ON t.farmer_code = f.farmer_code
+       ${hasCity ? "WHERE COALESCE(NULLIF(t.city,''), f.city) = ?" : ''}
+       ORDER BY t.created_at DESC`,
+      hasCity ? [city] : []
+    );
+
+    const [surveys] = await pool.query(
+      `SELECT s.*, f.first_name, f.surname, f.ward, COALESCE(NULLIF(s.city,''), f.city) AS resolved_city
+       FROM surveys s
+       LEFT JOIN farmers f ON s.farmer_code = f.farmer_code
+       ${hasCity ? "WHERE COALESCE(NULLIF(s.city,''), f.city) = ?" : ''}
+       ORDER BY s.created_at DESC`,
+      hasCity ? [city] : []
+    );
+
+    const [processing] = hasCity
+      ? await pool.query('SELECT * FROM processing_batches WHERE city = ? ORDER BY updated_at DESC', [city])
+      : await pool.query('SELECT * FROM processing_batches ORDER BY updated_at DESC');
+
+    const [cities] = await pool.query('SELECT DISTINCT city FROM locations ORDER BY city');
+
+    const totalWeightKg = purchases.reduce((sum, p) => sum + Number(p.weight_kg || 0), 0);
+    const totalSpentUsd = purchases.reduce((sum, p) => sum + Number(p.total_payment || 0), 0);
+
+    res.json({
+      cities: cities.map((c) => c.city),
+      analytics: {
+        totalFarmers: farmers.length,
+        totalMappings: mappings.length,
+        totalPurchases: purchases.length,
+        totalBags: bags.length,
+        totalWeightKg,
+        totalSpentUsd,
+        totalTrainings: trainings.length,
+        totalSurveys: surveys.length,
+        totalBatches: processing.length,
+      },
+      farmers,
+      mappings,
+      purchases,
+      bags,
+      trainings,
+      surveys,
+      processing,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+const mobileDist = path.join(__dirname, '../mobile-app/dist');
+const webDist = path.join(__dirname, '../admin-web/dist');
+
+app.use('/app', express.static(mobileDist));
+app.use('/app', (req, res) => {
+  res.sendFile(path.join(mobileDist, 'index.html'));
+});
+
+app.use('/', express.static(webDist));
+app.use((req, res, next) => {
+  if (req.path.startsWith('/api') || req.path.startsWith('/uploads') || req.path.startsWith('/app') || req.path.startsWith('/download')) {
+    return next();
+  }
+  res.sendFile(path.join(webDist, 'index.html'));
+});
+
+const PORT = process.env.PORT || 5000;
+initDatabase()
+  .then(() => {
+    app.listen(PORT, () => console.log(`AgriConnect API running on http://localhost:${PORT}`));
+  })
+  .catch((err) => {
+    console.error('Database init failed:', err);
+  });
