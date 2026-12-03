@@ -3,12 +3,13 @@ const cors = require('cors');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 const pool = require('./db');
 require('dotenv').config();
 
 const app = express();
 app.use(cors());
-app.use(express.json({ limit: '20mb' }));
+app.use(express.json({ limit: '25mb' }));
 
 const uploadDir = path.join(__dirname, 'uploads');
 if (!fs.existsSync(uploadDir)) {
@@ -159,6 +160,34 @@ async function initDatabase() {
   }
 
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS input_catalog (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      name VARCHAR(120) NOT NULL UNIQUE,
+      unit VARCHAR(40) DEFAULT 'kg',
+      unit_cost DECIMAL(10, 2) DEFAULT 0
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS input_supplies (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      client_uuid VARCHAR(64) NOT NULL UNIQUE,
+      farmer_code VARCHAR(30) NOT NULL,
+      city VARCHAR(100) NULL,
+      input_name VARCHAR(120) NOT NULL,
+      quantity DECIMAL(10, 2) NOT NULL,
+      unit VARCHAR(40) DEFAULT 'kg',
+      unit_cost DECIMAL(10, 2) DEFAULT 0,
+      total_value DECIMAL(12, 2) DEFAULT 0,
+      supply_type VARCHAR(30) DEFAULT 'Grant',
+      supplied_at VARCHAR(40) NULL,
+      notes TEXT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_supply_farmer (farmer_code)
+    )
+  `);
+
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS app_releases (
       id INT AUTO_INCREMENT PRIMARY KEY,
       version VARCHAR(30) NOT NULL,
@@ -282,6 +311,17 @@ async function initDatabase() {
     `);
   }
 
+  const [[{ inputCount }]] = await pool.query('SELECT COUNT(*) AS inputCount FROM input_catalog');
+  if (inputCount === 0) {
+    await pool.query(`
+      INSERT IGNORE INTO input_catalog (name, unit, unit_cost) VALUES
+      ('Rosella Seed', 'kg', 12.00),
+      ('Organic Compost', '50kg Bags', 15.00),
+      ('Bio-Pesticide', 'Litres', 8.50),
+      ('Packing Sacks', 'Units', 1.00)
+    `);
+  }
+
   const [[{ centerCount }]] = await pool.query('SELECT COUNT(*) AS centerCount FROM processing_centers');
   if (centerCount === 0) {
     await pool.query(`
@@ -334,10 +374,7 @@ app.get('/api/health', async (req, res) => {
 app.get('/api/app-version', async (req, res) => {
   try {
     const [rows] = await pool.query('SELECT * FROM app_releases ORDER BY id DESC');
-    res.json({
-      latest: rows[0] || null,
-      history: rows,
-    });
+    res.json({ latest: rows[0] || null, history: rows });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -369,15 +406,10 @@ app.delete('/api/admin/app-releases/:id', async (req, res) => {
 app.get('/download/latest.apk', async (req, res) => {
   try {
     const [rows] = await pool.query('SELECT * FROM app_releases ORDER BY id DESC LIMIT 1');
-    if (rows.length === 0) {
-      // Fallback to PWA install page if no APK file uploaded yet
-      return res.redirect('/app/');
-    }
+    if (rows.length === 0) return res.redirect('/app/');
     const latest = rows[0];
     const filePath = path.join(__dirname, latest.file_url);
-    if (!fs.existsSync(filePath)) {
-      return res.redirect('/app/');
-    }
+    if (!fs.existsSync(filePath)) return res.redirect('/app/');
     res.download(filePath, `AgriConnect-v${latest.version}.apk`);
   } catch (err) {
     res.status(500).send(err.message);
@@ -401,6 +433,7 @@ app.post('/api/login', async (req, res) => {
     const [products] = await pool.query('SELECT * FROM products WHERE active = 1 ORDER BY name ASC');
     const [processedProducts] = await pool.query('SELECT * FROM processed_products ORDER BY name ASC');
     const [processingCenters] = await pool.query('SELECT * FROM processing_centers ORDER BY name ASC');
+    const [inputCatalog] = await pool.query('SELECT * FROM input_catalog ORDER BY name ASC');
     const [trainings] = await pool.query('SELECT * FROM training_catalog ORDER BY title ASC');
     const [farmers] = await pool.query('SELECT * FROM farmers WHERE city = ? ORDER BY created_at DESC', [agent.city]);
     const [surveyTemplates] = await pool.query('SELECT * FROM survey_templates ORDER BY title ASC');
@@ -409,7 +442,7 @@ app.post('/api/login', async (req, res) => {
     res.json({
       success: true,
       agent,
-      config: { wards, products, processedProducts, processingCenters, trainings, farmers, surveyTemplates, bags },
+      config: { wards, products, processedProducts, processingCenters, inputCatalog, trainings, farmers, surveyTemplates, bags },
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -423,12 +456,13 @@ app.get('/api/mobile-config', async (req, res) => {
     const [products] = await pool.query('SELECT * FROM products WHERE active = 1 ORDER BY name ASC');
     const [processedProducts] = await pool.query('SELECT * FROM processed_products ORDER BY name ASC');
     const [processingCenters] = await pool.query('SELECT * FROM processing_centers ORDER BY name ASC');
+    const [inputCatalog] = await pool.query('SELECT * FROM input_catalog ORDER BY name ASC');
     const [trainings] = await pool.query('SELECT * FROM training_catalog ORDER BY title ASC');
     const [farmers] = await pool.query('SELECT * FROM farmers WHERE city = ? ORDER BY created_at DESC', [city || '']);
     const [surveyTemplates] = await pool.query('SELECT * FROM survey_templates ORDER BY title ASC');
     const [bags] = await pool.query('SELECT * FROM purchase_bags WHERE city = ? ORDER BY created_at DESC LIMIT 200', [city || '']);
 
-    res.json({ wards, products, processedProducts, processingCenters, trainings, farmers, surveyTemplates, bags });
+    res.json({ wards, products, processedProducts, processingCenters, inputCatalog, trainings, farmers, surveyTemplates, bags });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -441,15 +475,38 @@ app.get('/api/admin/config', async (req, res) => {
     const [products] = await pool.query('SELECT * FROM products ORDER BY name');
     const [processedProducts] = await pool.query('SELECT * FROM processed_products ORDER BY name');
     const [processingCenters] = await pool.query('SELECT * FROM processing_centers ORDER BY city, name');
+    const [inputCatalog] = await pool.query('SELECT * FROM input_catalog ORDER BY name');
     const [trainings] = await pool.query('SELECT * FROM training_catalog ORDER BY title');
     const [agents] = await pool.query('SELECT id, username, password, full_name, province, city FROM field_agents ORDER BY city');
     const [surveyTemplates] = await pool.query('SELECT * FROM survey_templates ORDER BY title ASC');
     const [appReleases] = await pool.query('SELECT * FROM app_releases ORDER BY id DESC');
 
-    res.json({ locations, products, processedProducts, processingCenters, trainings, agents, surveyTemplates, appReleases });
+    res.json({
+      locations, products, processedProducts, processingCenters,
+      inputCatalog, trainings, agents, surveyTemplates, appReleases,
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+app.post('/api/admin/inputs', async (req, res) => {
+  const { name, unit, unit_cost } = req.body;
+  try {
+    await pool.query(
+      `INSERT INTO input_catalog (name, unit, unit_cost) VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE unit = VALUES(unit), unit_cost = VALUES(unit_cost)`,
+      [name.trim(), (unit || 'kg').trim(), Number(unit_cost || 0)]
+    );
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/inputs/:id', async (req, res) => {
+  await pool.query('DELETE FROM input_catalog WHERE id = ?', [req.params.id]);
+  res.json({ success: true });
 });
 
 app.post('/api/admin/processing-centers', async (req, res) => {
@@ -619,6 +676,131 @@ app.put('/api/admin/bags/flag', async (req, res) => {
   }
 });
 
+// ================= BULK EXCEL IMPORT ENDPOINT =================
+app.post('/api/admin/import', async (req, res) => {
+  const { type, rows = [] } = req.body;
+  if (!type || !Array.isArray(rows) || rows.length === 0) {
+    return res.status(400).json({ error: 'Import type and non-empty rows are required.' });
+  }
+
+  const conn = await pool.getConnection();
+  let importedCount = 0;
+
+  try {
+    await conn.beginTransaction();
+
+    if (type === 'farmers') {
+      for (const r of rows) {
+        if (!r.first_name && !r.surname) continue;
+        const city = String(r.city || 'Kadoma').trim();
+        const code = String(r.farmer_code || `${city.slice(0, 2).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`).trim();
+        await conn.query(
+          `INSERT INTO farmers
+          (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, farmer_type, ward, city, province, has_bank_details, bank_name, account_number)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON DUPLICATE KEY UPDATE
+            first_name = VALUES(first_name),
+            surname = VALUES(surname),
+            ward = VALUES(ward),
+            city = VALUES(city)`,
+          [
+            crypto.randomUUID(),
+            code,
+            String(r.first_name || '').trim(),
+            String(r.surname || '').trim(),
+            r.gender === 'Female' ? 'Female' : 'Male',
+            String(r.marital_status || 'Single').trim(),
+            String(r.date_of_birth || '').trim(),
+            String(r.national_id || 'N/A').trim(),
+            ['Organic', 'Inorganic', 'Both'].includes(r.farmer_type) ? r.farmer_type : 'Organic',
+            String(r.ward || '').trim(),
+            city,
+            String(r.province || '').trim(),
+            r.bank_name || r.account_number ? 1 : 0,
+            r.bank_name || null,
+            r.account_number || null,
+          ]
+        );
+        importedCount++;
+      }
+    } else if (type === 'buying') {
+      for (const r of rows) {
+        if (!r.farmer_code || !r.weight_kg) continue;
+        const w = Number(r.weight_kg || 0);
+        const p = Number(r.price_per_kg || 0);
+        const tot = r.total_payment ? Number(r.total_payment) : Number((w * p).toFixed(2));
+        await conn.query(
+          `INSERT INTO purchases (client_uuid, farmer_code, city, produce_name, weight_kg, price_per_kg, total_payment, purchased_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            crypto.randomUUID(),
+            String(r.farmer_code).trim(),
+            String(r.city || '').trim(),
+            String(r.produce_name || 'Rosella').trim(),
+            w,
+            p,
+            tot,
+            r.purchased_at ? String(r.purchased_at) : new Date().toISOString().slice(0, 10),
+          ]
+        );
+        importedCount++;
+      }
+    } else if (type === 'trainings') {
+      for (const r of rows) {
+        if (!r.farmer_code || !r.topic) continue;
+        await conn.query(
+          `INSERT INTO trainings (client_uuid, farmer_code, city, topic, trainer_name, training_date, notes)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [
+            crypto.randomUUID(),
+            String(r.farmer_code).trim(),
+            String(r.city || '').trim(),
+            String(r.topic).trim(),
+            String(r.trainer_name || '').trim(),
+            String(r.training_date || new Date().toISOString().slice(0, 10)).trim(),
+            String(r.notes || '').trim(),
+          ]
+        );
+        importedCount++;
+      }
+    } else if (type === 'inputs') {
+      for (const r of rows) {
+        if (!r.farmer_code || !r.input_name || !r.quantity) continue;
+        const qty = Number(r.quantity || 0);
+        const cost = Number(r.unit_cost || 0);
+        await conn.query(
+          `INSERT INTO input_supplies (client_uuid, farmer_code, city, input_name, quantity, unit, unit_cost, total_value, supply_type, supplied_at, notes)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            crypto.randomUUID(),
+            String(r.farmer_code).trim(),
+            String(r.city || '').trim(),
+            String(r.input_name).trim(),
+            qty,
+            String(r.unit || 'kg').trim(),
+            cost,
+            Number((qty * cost).toFixed(2)),
+            String(r.supply_type || 'Grant').trim(),
+            String(r.supplied_at || new Date().toISOString().slice(0, 10)).trim(),
+            String(r.notes || '').trim(),
+          ]
+        );
+        importedCount++;
+      }
+    }
+
+    await conn.commit();
+    res.json({ success: true, importedCount });
+  } catch (err) {
+    await conn.rollback();
+    console.error('Import Error:', err);
+    res.status(500).json({ error: err.message });
+  } finally {
+    conn.release();
+  }
+});
+
+// ================= OFFLINE-TO-ONLINE SYNC =================
 app.post('/api/sync', async (req, res) => {
   const {
     farmers = [],
@@ -627,6 +809,7 @@ app.post('/api/sync', async (req, res) => {
     trainings = [],
     surveys = [],
     processing = [],
+    inputSupplies = [],
   } = req.body;
 
   const syncedUuids = [];
@@ -685,6 +868,20 @@ app.post('/api/sync', async (req, res) => {
       }
 
       syncedUuids.push(p.client_uuid);
+    }
+
+    for (const inp of inputSupplies) {
+      await conn.query(
+        `INSERT IGNORE INTO input_supplies
+        (client_uuid, farmer_code, city, input_name, quantity, unit, unit_cost, total_value, supply_type, supplied_at, notes)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          inp.client_uuid, inp.farmer_code, inp.city || '', inp.input_name,
+          inp.quantity, inp.unit || 'kg', inp.unit_cost || 0, inp.total_value || 0,
+          inp.supply_type || 'Grant', inp.supplied_at || new Date().toISOString(), inp.notes || '',
+        ]
+      );
+      syncedUuids.push(inp.client_uuid);
     }
 
     for (const t of trainings) {
@@ -788,6 +985,15 @@ app.get('/api/dashboard', async (req, res) => {
       hasCity ? [city] : []
     );
 
+    const [inputSupplies] = await pool.query(
+      `SELECT i.*, f.first_name, f.surname, f.ward, COALESCE(NULLIF(i.city,''), f.city) AS resolved_city
+       FROM input_supplies i
+       LEFT JOIN farmers f ON i.farmer_code = f.farmer_code
+       ${hasCity ? "WHERE COALESCE(NULLIF(i.city,''), f.city) = ?" : ''}
+       ORDER BY i.created_at DESC`,
+      hasCity ? [city] : []
+    );
+
     const [trainings] = await pool.query(
       `SELECT t.*, f.first_name, f.surname, f.ward, COALESCE(NULLIF(t.city,''), f.city) AS resolved_city
        FROM trainings t
@@ -822,6 +1028,7 @@ app.get('/api/dashboard', async (req, res) => {
         totalMappings: mappings.length,
         totalPurchases: purchases.length,
         totalBags: bags.length,
+        totalInputs: inputSupplies.length,
         totalWeightKg,
         totalSpentUsd,
         totalTrainings: trainings.length,
@@ -832,6 +1039,7 @@ app.get('/api/dashboard', async (req, res) => {
       mappings,
       purchases,
       bags,
+      inputSupplies,
       trainings,
       surveys,
       processing,

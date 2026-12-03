@@ -11,14 +11,18 @@ import {
   Search,
   Sliders,
   Download,
+  Sprout,
+  Upload,
 } from 'lucide-react';
 import { API_URL } from './config';
 import ExcelExportBar from './components/ExcelExportBar';
+import ExcelImportPage from './components/ExcelImportPage';
 import TabKpis from './components/TabKpis';
 import OverviewSection from './components/Charts';
 import HQSetupConsole from './components/HQSetupConsole';
 import {
   FarmersTable,
+  InputSupplyTable,
   BuyingTable,
   MappingTable,
   TrainingTable,
@@ -40,6 +44,7 @@ export default function App() {
       totalMappings: 0,
       totalPurchases: 0,
       totalBags: 0,
+      totalInputs: 0,
       totalWeightKg: 0,
       totalSpentUsd: 0,
       totalTrainings: 0,
@@ -50,6 +55,7 @@ export default function App() {
     mappings: [],
     purchases: [],
     bags: [],
+    inputSupplies: [],
     trainings: [],
     surveys: [],
     processing: [],
@@ -60,6 +66,7 @@ export default function App() {
     products: [],
     processedProducts: [],
     processingCenters: [],
+    inputCatalog: [],
     trainings: [],
     agents: [],
     surveyTemplates: [],
@@ -91,6 +98,7 @@ export default function App() {
         products: json.products || [],
         processedProducts: json.processedProducts || [],
         processingCenters: json.processingCenters || [],
+        inputCatalog: json.inputCatalog || [],
         trainings: json.trainings || [],
         agents: json.agents || [],
         surveyTemplates: json.surveyTemplates || [],
@@ -112,6 +120,7 @@ export default function App() {
   const match = (obj) => JSON.stringify(obj).toLowerCase().includes(q);
 
   const farmersFiltered = (data.farmers || []).filter(match);
+  const inputsFiltered = (data.inputSupplies || []).filter(match);
   const purchasesFiltered = (data.purchases || []).filter(match);
   const bagsFiltered = (data.bags || []).filter(match);
   const mappingsFiltered = (data.mappings || []).filter(match);
@@ -133,7 +142,9 @@ export default function App() {
   const navItems = [
     { id: 'overview', label: 'Analytics Overview', icon: LayoutDashboard },
     { id: 'console', label: 'HQ Setup Console', icon: Sliders },
+    { id: 'import', label: 'Import Excel Data', icon: Upload },
     { id: 'farmers', label: `Farmers (${(data.farmers || []).length})`, icon: Users },
+    { id: 'inputs', label: `Input Supply (${(data.inputSupplies || []).length})`, icon: Sprout },
     { id: 'buying', label: `Buying & Prices (${(data.purchases || []).length})`, icon: ShoppingCart },
     { id: 'mapping', label: `Farm Mapping (${(data.mappings || []).length})`, icon: MapIcon },
     { id: 'training', label: `Training (${(data.trainings || []).length})`, icon: GraduationCap },
@@ -255,7 +266,11 @@ export default function App() {
             }}
           />
         )}
+        {tab === 'import' && (
+          <ExcelImportPage onImported={() => fetchDashboard(selectedCity)} />
+        )}
         {tab === 'farmers' && <FarmersTable farmers={farmersFiltered} farmerTotals={farmerTotals} />}
+        {tab === 'inputs' && <InputSupplyTable inputSupplies={inputsFiltered} />}
         {tab === 'buying' && (
           <BuyingTable
             purchases={purchasesFiltered}

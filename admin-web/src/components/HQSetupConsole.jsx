@@ -13,6 +13,7 @@ import {
   Package,
   Factory,
   Download,
+  Sprout,
 } from 'lucide-react';
 import { API_URL, parseJsonSafe } from '../config';
 
@@ -28,6 +29,7 @@ export default function HQSetupConsole({ config, onUpdated }) {
   const products = Array.isArray(config?.products) ? config.products : [];
   const processedProducts = Array.isArray(config?.processedProducts) ? config.processedProducts : [];
   const processingCenters = Array.isArray(config?.processingCenters) ? config.processingCenters : [];
+  const inputCatalog = Array.isArray(config?.inputCatalog) ? config.inputCatalog : [];
   const trainings = Array.isArray(config?.trainings) ? config.trainings : [];
   const agents = Array.isArray(config?.agents) ? config.agents : [];
   const surveyTemplates = Array.isArray(config?.surveyTemplates) ? config.surveyTemplates : [];
@@ -57,8 +59,8 @@ export default function HQSetupConsole({ config, onUpdated }) {
   const [agentForm, setAgentForm] = useState({ username: '', password: '', province: '', city: '' });
   const [procProdForm, setProcProdForm] = useState({ name: '', source_crop: '', unit: 'Litres' });
   const [centerForm, setCenterForm] = useState({ name: '', city: '' });
+  const [inputForm, setInputForm] = useState({ name: '', unit: 'kg', unit_cost: '' });
 
-  // App Release / APK Upload State
   const [relVersion, setRelVersion] = useState('');
   const [relNotes, setRelNotes] = useState('');
   const [relFile, setRelFile] = useState(null);
@@ -140,10 +142,7 @@ export default function HQSetupConsole({ config, onUpdated }) {
       fd.append('material_content', trainNotes);
       if (trainFile) fd.append('file', trainFile);
 
-      const res = await fetch(`${API_URL}/api/admin/trainings`, {
-        method: 'POST',
-        body: fd,
-      });
+      const res = await fetch(`${API_URL}/api/admin/trainings`, { method: 'POST', body: fd });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         alert(`Error: ${json.error || res.statusText}`);
@@ -167,16 +166,11 @@ export default function HQSetupConsole({ config, onUpdated }) {
     const reader = new FileReader();
     reader.onload = () => {
       const rawText = String(reader.result || '').replace(/^\uFEFF/, '');
-      const lines = rawText
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean);
-
+      const lines = rawText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
       if (lines.length === 0) {
         alert('This file appears to be empty.');
         return;
       }
-
       const defaultTitle = file.name.replace(/\.[^/.]+$/, '').replace(/_/g, ' ');
       setUploadedFileName(file.name);
       setSurveyTitle((prev) => (prev.trim() ? prev : defaultTitle));
@@ -184,21 +178,13 @@ export default function HQSetupConsole({ config, onUpdated }) {
       if (lines[0].includes(',')) {
         const headers = lines[0].split(',').map((h) => formatHeaderQuestion(h));
         const optionsByCol = headers.map(() => new Set());
-
         for (let r = 1; r < lines.length; r++) {
           const cells = lines[r].split(',').map((c) => c.trim());
           headers.forEach((_, idx) => {
             if (cells[idx]) optionsByCol[idx].add(cells[idx]);
           });
         }
-
-        const structured = headers
-          .map((label, idx) => ({
-            label,
-            options: [...optionsByCol[idx]],
-          }))
-          .filter((q) => q.label);
-
+        const structured = headers.map((label, idx) => ({ label, options: [...optionsByCol[idx]] })).filter((q) => q.label);
         setUploadedSurveyQuestions(structured);
       } else {
         setUploadedSurveyQuestions(lines.map((q) => ({ label: q, options: [] })));
@@ -215,7 +201,6 @@ export default function HQSetupConsole({ config, onUpdated }) {
       alert('Please enter a Survey Title.');
       return;
     }
-
     let questionsToSave = [];
     if (surveyMode === 'csv') {
       if (uploadedSurveyQuestions.length === 0) {
@@ -229,10 +214,7 @@ export default function HQSetupConsole({ config, onUpdated }) {
         return;
       }
       const sep = manualQuestionsText.includes('\n') ? /\r?\n/ : ',';
-      questionsToSave = manualQuestionsText
-        .split(sep)
-        .map((q) => q.trim())
-        .filter(Boolean);
+      questionsToSave = manualQuestionsText.split(sep).map((q) => q.trim()).filter(Boolean);
     }
 
     const ok = await requestJson(
@@ -279,6 +261,16 @@ export default function HQSetupConsole({ config, onUpdated }) {
     if (ok) setCenterForm({ name: '', city: '' });
   };
 
+  const addInputItem = async (e) => {
+    e.preventDefault();
+    if (!inputForm.name) {
+      alert('Enter Input Name (e.g. Rosella Seed, Organic Compost).');
+      return;
+    }
+    const ok = await requestJson('/api/admin/inputs', 'POST', inputForm, `Saved input "${inputForm.name}"!`);
+    if (ok) setInputForm({ name: '', unit: 'kg', unit_cost: '' });
+  };
+
   const publishRelease = async (e) => {
     e.preventDefault();
     if (!relVersion || !relFile) {
@@ -292,15 +284,12 @@ export default function HQSetupConsole({ config, onUpdated }) {
       fd.append('release_notes', relNotes);
       fd.append('apk', relFile);
 
-      const res = await fetch(`${API_URL}/api/admin/app-releases`, {
-        method: 'POST',
-        body: fd,
-      });
+      const res = await fetch(`${API_URL}/api/admin/app-releases`, { method: 'POST', body: fd });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         alert(`Error: ${json.error || res.statusText}`);
       } else {
-        showSuccess(`Published AgriConnect v${relVersion}! Already-installed phones will prompt to update when online.`);
+        showSuccess(`Published AgriConnect v${relVersion}!`);
         setRelVersion('');
         setRelNotes('');
         setRelFile(null);
@@ -329,6 +318,7 @@ export default function HQSetupConsole({ config, onUpdated }) {
 
   const menuCards = [
     { id: 'products', title: 'Raw Products & Prices', desc: 'Set official crops & $/kg buying rates', count: products.length, icon: DollarSign, bg: '#ecfdf5', color: '#14452b' },
+    { id: 'inputs', title: 'Input Supply Catalog', desc: 'Set seeds, compost & tools offered', count: inputCatalog.length, icon: Sprout, bg: '#d1fae5', color: '#047857' },
     { id: 'wards', title: 'Provinces, Cities & Wards', desc: 'Manage geographical hierarchy', count: locations.length, icon: MapPin, bg: '#eff6ff', color: '#1d4ed8' },
     { id: 'training', title: 'Training & Materials', desc: 'Upload videos, PDFs & lesson notes', count: trainings.length, icon: GraduationCap, bg: '#f5f3ff', color: '#6d28d9' },
     { id: 'surveys', title: 'Company Surveys', desc: 'Upload CSV surveys or create manually', count: surveyTemplates.length, icon: ClipboardList, bg: '#fef2f2', color: '#b91c1c' },
@@ -355,13 +345,7 @@ export default function HQSetupConsole({ config, onUpdated }) {
             </p>
           </div>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-              gap: 16,
-            }}
-          >
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 16 }}>
             {menuCards.map((item) => {
               const Icon = item.icon;
               return (
@@ -383,14 +367,9 @@ export default function HQSetupConsole({ config, onUpdated }) {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
                       <div
                         style={{
-                          width: 46,
-                          height: 46,
-                          borderRadius: 12,
-                          background: item.bg,
-                          color: item.color,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
+                          width: 46, height: 46, borderRadius: 12,
+                          background: item.bg, color: item.color,
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
                         }}
                       >
                         <Icon size={22} />
@@ -416,17 +395,9 @@ export default function HQSetupConsole({ config, onUpdated }) {
             type="button"
             onClick={() => setSection('menu')}
             style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '8px 14px',
-              borderRadius: 10,
-              border: '1px solid #d1d5db',
-              background: 'white',
-              color: '#14452b',
-              fontWeight: 700,
-              fontSize: 13,
-              cursor: 'pointer',
+              display: 'inline-flex', alignItems: 'center', gap: 6,
+              padding: '8px 14px', borderRadius: 10, border: '1px solid #d1d5db',
+              background: 'white', color: '#14452b', fontWeight: 700, fontSize: 13, cursor: 'pointer',
             }}
           >
             <ArrowLeft size={15} /> All HQ Settings
@@ -438,14 +409,11 @@ export default function HQSetupConsole({ config, onUpdated }) {
               type="button"
               onClick={() => setSection(m.id)}
               style={{
-                padding: '7px 12px',
-                borderRadius: 999,
+                padding: '7px 12px', borderRadius: 999,
                 border: section === m.id ? '1px solid #245c3c' : '1px solid #e5e7eb',
                 background: section === m.id ? '#245c3c' : 'white',
                 color: section === m.id ? 'white' : '#4b5563',
-                fontWeight: 600,
-                fontSize: 12,
-                cursor: 'pointer',
+                fontWeight: 600, fontSize: 12, cursor: 'pointer',
               }}
             >
               {m.title}
@@ -476,15 +444,7 @@ export default function HQSetupConsole({ config, onUpdated }) {
                       <td><strong>{p.name}</strong></td>
                       <td>
                         {isEditing ? (
-                          <input
-                            className="inline-input"
-                            type="number"
-                            step="0.01"
-                            style={{ width: 100, padding: '4px 8px' }}
-                            value={editingPrice}
-                            onChange={(e) => setEditingPrice(e.target.value)}
-                            autoFocus
-                          />
+                          <input className="inline-input" type="number" step="0.01" style={{ width: 100, padding: '4px 8px' }} value={editingPrice} onChange={(e) => setEditingPrice(e.target.value)} autoFocus />
                         ) : (
                           <span className="badge badge-green">${Number(p.price_per_kg).toFixed(2)}</span>
                         )}
@@ -493,29 +453,13 @@ export default function HQSetupConsole({ config, onUpdated }) {
                         <div style={{ display: 'flex', gap: 6 }}>
                           {isEditing ? (
                             <>
-                              <button type="button" className="btn-del" style={{ background: '#d1fae5', color: '#065f46' }} onClick={() => saveEditedPrice(p)}>
-                                <Check size={14} />
-                              </button>
-                              <button type="button" className="btn-del" style={{ background: '#e5e7eb', color: '#374151' }} onClick={() => setEditingProdId(null)}>
-                                <X size={14} />
-                              </button>
+                              <button type="button" className="btn-del" style={{ background: '#d1fae5', color: '#065f46' }} onClick={() => saveEditedPrice(p)}><Check size={14} /></button>
+                              <button type="button" className="btn-del" style={{ background: '#e5e7eb', color: '#374151' }} onClick={() => setEditingProdId(null)}><X size={14} /></button>
                             </>
                           ) : (
                             <>
-                              <button
-                                type="button"
-                                className="btn-del"
-                                style={{ background: '#dbeafe', color: '#1d4ed8' }}
-                                onClick={() => {
-                                  setEditingProdId(p.id);
-                                  setEditingPrice(String(p.price_per_kg));
-                                }}
-                              >
-                                <Pencil size={14} />
-                              </button>
-                              <button type="button" className="btn-del" onClick={() => delItem(`/api/admin/products/${p.id}`)}>
-                                <Trash2 size={14} />
-                              </button>
+                              <button type="button" className="btn-del" style={{ background: '#dbeafe', color: '#1d4ed8' }} onClick={() => { setEditingProdId(p.id); setEditingPrice(String(p.price_per_kg)); }}><Pencil size={14} /></button>
+                              <button type="button" className="btn-del" onClick={() => delItem(`/api/admin/products/${p.id}`)}><Trash2 size={14} /></button>
                             </>
                           )}
                         </div>
@@ -529,31 +473,63 @@ export default function HQSetupConsole({ config, onUpdated }) {
         </div>
       )}
 
+      {section === 'inputs' && (
+        <div className="card">
+          <h3>Input Supply Catalog (Products Offered to Farmers)</h3>
+          <form className="inline-form" onSubmit={addInputItem}>
+            <input className="inline-input" placeholder="Input Name (e.g. Rosella Seed)" value={inputForm.name} onChange={(e) => setInputForm({ ...inputForm, name: e.target.value })} />
+            <select className="inline-input" value={inputForm.unit} onChange={(e) => setInputForm({ ...inputForm, unit: e.target.value })}>
+              <option value="kg">kg</option>
+              <option value="50kg Bags">50kg Bags</option>
+              <option value="Litres">Litres</option>
+              <option value="Units">Units</option>
+              <option value="Packets">Packets</option>
+            </select>
+            <input className="inline-input" type="number" step="0.01" placeholder="Unit Cost ($)" value={inputForm.unit_cost} onChange={(e) => setInputForm({ ...inputForm, unit_cost: e.target.value })} />
+            <button className="btn-sm-green" type="submit">Add / Update Input</button>
+          </form>
+
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Input Item</th><th>Unit</th><th>Unit Cost ($)</th><th style={{ width: 70 }}></th></tr>
+              </thead>
+              <tbody>
+                {inputCatalog.map((inp) => (
+                  <tr key={inp.id}>
+                    <td><strong>{inp.name}</strong></td>
+                    <td><span className="badge badge-blue">{inp.unit}</span></td>
+                    <td><span className="badge badge-green">${Number(inp.unit_cost || 0).toFixed(2)}</span></td>
+                    <td>
+                      <button className="btn-del" onClick={() => delItem(`/api/admin/inputs/${inp.id}`)}>
+                        <Trash2 size={14} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {section === 'wards' && (
         <div className="card">
           <h3>Provinces, Cities &amp; Wards</h3>
           <form className="inline-form" onSubmit={addLocation}>
-            <input className="inline-input" placeholder="Province (e.g. Mashonaland West)" value={locForm.province} onChange={(e) => setLocForm({ ...locForm, province: e.target.value })} />
+            <input className="inline-input" placeholder="Province" value={locForm.province} onChange={(e) => setLocForm({ ...locForm, province: e.target.value })} />
             <input className="inline-input" placeholder="City (e.g. Kadoma)" value={locForm.city} onChange={(e) => setLocForm({ ...locForm, city: e.target.value })} />
             <input className="inline-input" placeholder="Ward (e.g. Ward 3)" value={locForm.ward} onChange={(e) => setLocForm({ ...locForm, ward: e.target.value })} />
             <button className="btn-sm-green" type="submit">Add Ward</button>
           </form>
           <div className="table-wrap">
             <table>
-              <thead>
-                <tr><th>Province</th><th>City</th><th>Ward</th><th style={{ width: 70 }}></th></tr>
-              </thead>
+              <thead><tr><th>Province</th><th>City</th><th>Ward</th><th style={{ width: 70 }}></th></tr></thead>
               <tbody>
                 {locations.map((l) => (
                   <tr key={l.id}>
-                    <td>{l.province}</td>
-                    <td><strong>{l.city}</strong></td>
-                    <td>{l.ward}</td>
-                    <td>
-                      <button className="btn-del" onClick={() => delItem(`/api/admin/locations/${l.id}`)}>
-                        <Trash2 size={14} />
-                      </button>
-                    </td>
+                    <td>{l.province}</td><td><strong>{l.city}</strong></td><td>{l.ward}</td>
+                    <td><button className="btn-del" onClick={() => delItem(`/api/admin/locations/${l.id}`)}><Trash2 size={14} /></button></td>
                   </tr>
                 ))}
               </tbody>
@@ -567,24 +543,19 @@ export default function HQSetupConsole({ config, onUpdated }) {
           <h3>Training Topics &amp; Materials</h3>
           <form onSubmit={addTraining} style={{ marginBottom: 18 }}>
             <div className="inline-form" style={{ marginBottom: 8 }}>
-              <input className="inline-input" placeholder="Topic Title (e.g. Rosella Harvesting)" value={trainTitle} onChange={(e) => setTrainTitle(e.target.value)} />
+              <input className="inline-input" placeholder="Topic Title" value={trainTitle} onChange={(e) => setTrainTitle(e.target.value)} />
             </div>
-            <textarea className="inline-input" style={{ width: '100%', marginBottom: 8 }} rows={3} placeholder="Training lesson notes / instructions..." value={trainNotes} onChange={(e) => setTrainNotes(e.target.value)} />
+            <textarea className="inline-input" style={{ width: '100%', marginBottom: 8 }} rows={3} placeholder="Training lesson notes..." value={trainNotes} onChange={(e) => setTrainNotes(e.target.value)} />
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <label style={{ fontSize: 13, color: '#374151' }}>
-                Upload Video / PDF / Image:{' '}
-                <input type="file" accept="video/*,application/pdf,image/*" onChange={(e) => setTrainFile(e.target.files?.[0] || null)} />
+                Upload Video / PDF / Image: <input type="file" accept="video/*,application/pdf,image/*" onChange={(e) => setTrainFile(e.target.files?.[0] || null)} />
               </label>
-              <button className="btn-sm-green" type="submit" disabled={uploadingTrain}>
-                {uploadingTrain ? 'Uploading...' : 'Add Training'}
-              </button>
+              <button className="btn-sm-green" type="submit" disabled={uploadingTrain}>{uploadingTrain ? 'Uploading...' : 'Add Training'}</button>
             </div>
           </form>
           <div className="table-wrap">
             <table>
-              <thead>
-                <tr><th>Topic</th><th>Notes</th><th>Attached File</th><th style={{ width: 70 }}></th></tr>
-              </thead>
+              <thead><tr><th>Topic</th><th>Notes</th><th>Attached File</th><th style={{ width: 70 }}></th></tr></thead>
               <tbody>
                 {trainings.map((t) => (
                   <tr key={t.id}>
@@ -593,16 +564,11 @@ export default function HQSetupConsole({ config, onUpdated }) {
                     <td style={{ fontSize: 13 }}>
                       {t.material_file_url ? (
                         <a href={`${API_URL}${t.material_file_url}`} target="_blank" rel="noreferrer" style={{ color: '#1565c0', fontWeight: 600 }}>
-                          {t.material_file_type?.startsWith('video/') ? '🎬 Video: ' : '📎 '}
-                          {t.material_file_name}
+                          {t.material_file_type?.startsWith('video/') ? '🎬 Video: ' : '📎 '}{t.material_file_name}
                         </a>
                       ) : '-'}
                     </td>
-                    <td>
-                      <button className="btn-del" onClick={() => delItem(`/api/admin/trainings/${t.id}`)}>
-                        <Trash2 size={14} />
-                      </button>
-                    </td>
+                    <td><button className="btn-del" onClick={() => delItem(`/api/admin/trainings/${t.id}`)}><Trash2 size={14} /></button></td>
                   </tr>
                 ))}
               </tbody>
@@ -614,41 +580,14 @@ export default function HQSetupConsole({ config, onUpdated }) {
       {section === 'surveys' && (
         <div className="card">
           <h3>Company Surveys (Upload CSV or Type Questions)</h3>
-
           <div style={{ display: 'flex', gap: 8, marginBottom: 14, maxWidth: 420 }}>
-            <button
-              type="button"
-              onClick={() => setSurveyMode('csv')}
-              style={{
-                flex: 1, padding: '9px 12px', borderRadius: 8,
-                border: surveyMode === 'csv' ? '1px solid #245c3c' : '1px solid #d1d5db',
-                background: surveyMode === 'csv' ? '#ecfdf5' : '#f9fafb',
-                color: surveyMode === 'csv' ? '#14452b' : '#4b5563',
-                fontWeight: 700, fontSize: 13, cursor: 'pointer',
-              }}
-            >
-              📄 Upload CSV / TXT
-            </button>
-            <button
-              type="button"
-              onClick={() => setSurveyMode('manual')}
-              style={{
-                flex: 1, padding: '9px 12px', borderRadius: 8,
-                border: surveyMode === 'manual' ? '1px solid #245c3c' : '1px solid #d1d5db',
-                background: surveyMode === 'manual' ? '#ecfdf5' : '#f9fafb',
-                color: surveyMode === 'manual' ? '#14452b' : '#4b5563',
-                fontWeight: 700, fontSize: 13, cursor: 'pointer',
-              }}
-            >
-              ✍️ Type Questions
-            </button>
+            <button type="button" onClick={() => setSurveyMode('csv')} style={{ flex: 1, padding: '9px 12px', borderRadius: 8, border: surveyMode === 'csv' ? '1px solid #245c3c' : '1px solid #d1d5db', background: surveyMode === 'csv' ? '#ecfdf5' : '#f9fafb', color: surveyMode === 'csv' ? '#14452b' : '#4b5563', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>📄 Upload CSV / TXT</button>
+            <button type="button" onClick={() => setSurveyMode('manual')} style={{ flex: 1, padding: '9px 12px', borderRadius: 8, border: surveyMode === 'manual' ? '1px solid #245c3c' : '1px solid #d1d5db', background: surveyMode === 'manual' ? '#ecfdf5' : '#f9fafb', color: surveyMode === 'manual' ? '#14452b' : '#4b5563', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}>✍️ Type Questions</button>
           </div>
-
           <form onSubmit={addSurvey} style={{ marginBottom: 18 }}>
             <div className="inline-form" style={{ marginBottom: 10 }}>
-              <input className="inline-input" placeholder="Survey Title (e.g. Rosella Farmer Survey)" value={surveyTitle} onChange={(e) => setSurveyTitle(e.target.value)} />
+              <input className="inline-input" placeholder="Survey Title" value={surveyTitle} onChange={(e) => setSurveyTitle(e.target.value)} />
             </div>
-
             {surveyMode === 'csv' ? (
               <div style={{ background: '#f9fafb', border: '1px dashed #9ca3af', borderRadius: 10, padding: 14, marginBottom: 10 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -656,31 +595,21 @@ export default function HQSetupConsole({ config, onUpdated }) {
                   <button className="btn-sm-green" type="submit">Create Survey</button>
                 </div>
                 {uploadedSurveyQuestions.length > 0 ? (
-                  <div style={{ marginTop: 8, fontSize: 13, color: '#065f46', fontWeight: 600 }}>
-                    ✅ Ready ({uploadedFileName}): {uploadedSurveyQuestions.length} questions detected (
-                    {uploadedSurveyQuestions.slice(0, 3).map((q) => q.label).join(' • ')}...)
-                  </div>
+                  <div style={{ marginTop: 8, fontSize: 13, color: '#065f46', fontWeight: 600 }}>✅ Ready ({uploadedFileName}): {uploadedSurveyQuestions.length} questions detected</div>
                 ) : (
-                  <div style={{ marginTop: 8, fontSize: 12, color: '#6b7280' }}>
-                    CSV format: Row 1 = Questions, Rows 2+ = Dropdown answer choices.
-                  </div>
+                  <div style={{ marginTop: 8, fontSize: 12, color: '#6b7280' }}>CSV format: Row 1 = Questions, Rows 2+ = Dropdown answer choices.</div>
                 )}
               </div>
             ) : (
               <div>
                 <textarea className="inline-input" style={{ width: '100%', marginBottom: 8 }} rows={4} placeholder="Type 1 question per line..." value={manualQuestionsText} onChange={(e) => setManualQuestionsText(e.target.value)} />
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 10 }}>
-                  <button className="btn-sm-green" type="submit">Create Survey</button>
-                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 10 }}><button className="btn-sm-green" type="submit">Create Survey</button></div>
               </div>
             )}
           </form>
-
           <div className="table-wrap">
             <table>
-              <thead>
-                <tr><th>Survey Title</th><th>Questions</th><th style={{ width: 70 }}></th></tr>
-              </thead>
+              <thead><tr><th>Survey Title</th><th>Questions</th><th style={{ width: 70 }}></th></tr></thead>
               <tbody>
                 {surveyTemplates.map((st) => {
                   const qs = parseJsonSafe(st.questions, []);
@@ -689,11 +618,7 @@ export default function HQSetupConsole({ config, onUpdated }) {
                     <tr key={st.id}>
                       <td><strong>{st.title}</strong></td>
                       <td style={{ fontSize: 13 }}><strong>{labels.length} questions:</strong> {labels.join(' • ')}</td>
-                      <td>
-                        <button className="btn-del" onClick={() => delItem(`/api/admin/surveys/${st.id}`)}>
-                          <Trash2 size={14} />
-                        </button>
-                      </td>
+                      <td><button className="btn-del" onClick={() => delItem(`/api/admin/surveys/${st.id}`)}><Trash2 size={14} /></button></td>
                     </tr>
                   );
                 })}
@@ -707,40 +632,22 @@ export default function HQSetupConsole({ config, onUpdated }) {
         <div className="card">
           <h3>City Phone Logins</h3>
           <form className="inline-form" onSubmit={addAgent}>
-            <input className="inline-input" placeholder="Username (e.g. kadoma2)" value={agentForm.username} onChange={(e) => setAgentForm({ ...agentForm, username: e.target.value })} />
+            <input className="inline-input" placeholder="Username" value={agentForm.username} onChange={(e) => setAgentForm({ ...agentForm, username: e.target.value })} />
             <input className="inline-input" placeholder="Password / PIN" value={agentForm.password} onChange={(e) => setAgentForm({ ...agentForm, password: e.target.value })} />
-            <select
-              className="inline-input"
-              value={agentForm.city}
-              onChange={(e) => {
-                const found = uniqueCities.find((c) => c.city === e.target.value);
-                setAgentForm({ ...agentForm, city: e.target.value, province: found ? found.province : '' });
-              }}
-            >
+            <select className="inline-input" value={agentForm.city} onChange={(e) => { const found = uniqueCities.find((c) => c.city === e.target.value); setAgentForm({ ...agentForm, city: e.target.value, province: found ? found.province : '' }); }}>
               <option value="">-- Assign City --</option>
-              {uniqueCities.map((c) => (
-                <option key={c.city} value={c.city}>{c.city} ({c.province})</option>
-              ))}
+              {uniqueCities.map((c) => <option key={c.city} value={c.city}>{c.city} ({c.province})</option>)}
             </select>
             <button className="btn-sm-green" type="submit">Save Phone Login</button>
           </form>
           <div className="table-wrap">
             <table>
-              <thead>
-                <tr><th>Username</th><th>Password</th><th>Assigned City</th><th>Province</th><th style={{ width: 70 }}></th></tr>
-              </thead>
+              <thead><tr><th>Username</th><th>Password</th><th>Assigned City</th><th>Province</th><th style={{ width: 70 }}></th></tr></thead>
               <tbody>
                 {agents.map((a) => (
                   <tr key={a.id}>
-                    <td><span className="code-pill">{a.username}</span></td>
-                    <td><code>{a.password}</code></td>
-                    <td><strong>{a.city}</strong></td>
-                    <td>{a.province}</td>
-                    <td>
-                      <button className="btn-del" onClick={() => delItem(`/api/admin/agents/${a.id}`)}>
-                        <Trash2 size={14} />
-                      </button>
-                    </td>
+                    <td><span className="code-pill">{a.username}</span></td><td><code>{a.password}</code></td><td><strong>{a.city}</strong></td><td>{a.province}</td>
+                    <td><button className="btn-del" onClick={() => delItem(`/api/admin/agents/${a.id}`)}><Trash2 size={14} /></button></td>
                   </tr>
                 ))}
               </tbody>
@@ -756,34 +663,21 @@ export default function HQSetupConsole({ config, onUpdated }) {
             <input className="inline-input" placeholder="Processed Item (e.g. Rosella Oil)" value={procProdForm.name} onChange={(e) => setProcProdForm({ ...procProdForm, name: e.target.value })} />
             <select className="inline-input" value={procProdForm.source_crop} onChange={(e) => setProcProdForm({ ...procProdForm, source_crop: e.target.value })}>
               <option value="">-- Source Crop --</option>
-              {products.map((p) => (
-                <option key={p.id} value={p.name}>{p.name}</option>
-              ))}
+              {products.map((p) => <option key={p.id} value={p.name}>{p.name}</option>)}
             </select>
             <select className="inline-input" value={procProdForm.unit} onChange={(e) => setProcProdForm({ ...procProdForm, unit: e.target.value })}>
-              <option value="Litres">Litres</option>
-              <option value="kg">kg</option>
-              <option value="Bottles">Bottles</option>
-              <option value="Packets">Packets</option>
+              <option value="Litres">Litres</option><option value="kg">kg</option><option value="Bottles">Bottles</option><option value="Packets">Packets</option>
             </select>
             <button className="btn-sm-green" type="submit">Add Processed Product</button>
           </form>
           <div className="table-wrap">
             <table>
-              <thead>
-                <tr><th>Processed Product</th><th>From Crop</th><th>Unit</th><th style={{ width: 70 }}></th></tr>
-              </thead>
+              <thead><tr><th>Processed Product</th><th>From Crop</th><th>Unit</th><th style={{ width: 70 }}></th></tr></thead>
               <tbody>
                 {processedProducts.map((pp) => (
                   <tr key={pp.id}>
-                    <td><strong>{pp.name}</strong></td>
-                    <td>{pp.source_crop}</td>
-                    <td><span className="badge badge-blue">{pp.unit}</span></td>
-                    <td>
-                      <button className="btn-del" onClick={() => delItem(`/api/admin/processed-products/${pp.id}`)}>
-                        <Trash2 size={14} />
-                      </button>
-                    </td>
+                    <td><strong>{pp.name}</strong></td><td>{pp.source_crop}</td><td><span className="badge badge-blue">{pp.unit}</span></td>
+                    <td><button className="btn-del" onClick={() => delItem(`/api/admin/processed-products/${pp.id}`)}><Trash2 size={14} /></button></td>
                   </tr>
                 ))}
               </tbody>
@@ -799,27 +693,18 @@ export default function HQSetupConsole({ config, onUpdated }) {
             <input className="inline-input" placeholder="Center Name (e.g. Kadoma Central Hub)" value={centerForm.name} onChange={(e) => setCenterForm({ ...centerForm, name: e.target.value })} />
             <select className="inline-input" value={centerForm.city} onChange={(e) => setCenterForm({ ...centerForm, city: e.target.value })}>
               <option value="">-- Select City --</option>
-              {uniqueCities.map((c) => (
-                <option key={c.city} value={c.city}>{c.city}</option>
-              ))}
+              {uniqueCities.map((c) => <option key={c.city} value={c.city}>{c.city}</option>)}
             </select>
             <button className="btn-sm-green" type="submit">Add Center</button>
           </form>
           <div className="table-wrap">
             <table>
-              <thead>
-                <tr><th>Center Name</th><th>City</th><th style={{ width: 70 }}></th></tr>
-              </thead>
+              <thead><tr><th>Center Name</th><th>City</th><th style={{ width: 70 }}></th></tr></thead>
               <tbody>
                 {processingCenters.map((c) => (
                   <tr key={c.id}>
-                    <td><strong>{c.name}</strong></td>
-                    <td>{c.city}</td>
-                    <td>
-                      <button className="btn-del" onClick={() => delItem(`/api/admin/processing-centers/${c.id}`)}>
-                        <Trash2 size={14} />
-                      </button>
-                    </td>
+                    <td><strong>{c.name}</strong></td><td>{c.city}</td>
+                    <td><button className="btn-del" onClick={() => delItem(`/api/admin/processing-centers/${c.id}`)}><Trash2 size={14} /></button></td>
                   </tr>
                 ))}
               </tbody>
@@ -828,100 +713,47 @@ export default function HQSetupConsole({ config, onUpdated }) {
         </div>
       )}
 
-      {/* 8. MOBILE APP RELEASES & LATEST APK PAGE */}
       {section === 'releases' && (
         <div className="card">
           <h3>Mobile App Releases &amp; APK Distribution</h3>
-
-          {/* Current Latest Download Banner */}
-          <div
-            style={{
-              background: '#ecfdf5',
-              border: '1px solid #16a34a',
-              borderRadius: 12,
-              padding: 16,
-              marginBottom: 18,
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: 12,
-            }}
-          >
+          <div style={{ background: '#ecfdf5', border: '1px solid #16a34a', borderRadius: 12, padding: 16, marginBottom: 18, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
             <div>
               <div style={{ fontSize: 12, fontWeight: 700, color: '#065f46' }}>LATEST AVAILABLE MOBILE APP</div>
               <div style={{ fontSize: 18, fontWeight: 800, color: '#14452b', marginTop: 2 }}>
                 {latestRelease ? `AgriConnect v${latestRelease.version} (.apk)` : 'AgriConnect PWA (v1.0.0)'}
               </div>
               <div style={{ fontSize: 12, color: '#4b5563', marginTop: 2 }}>
-                {latestRelease
-                  ? `${latestRelease.release_notes || 'Latest build'} • ${latestRelease.file_size_mb} MB`
-                  : 'No .apk uploaded yet — clicking Download opens the instant Phone PWA Installer (/app/).'}
+                {latestRelease ? `${latestRelease.release_notes || 'Latest build'} • ${latestRelease.file_size_mb} MB` : 'No .apk uploaded yet — clicking Download opens the instant Phone PWA Installer (/app/).'}
               </div>
             </div>
-            <a
-              href={`${API_URL}/download/latest.apk`}
-              className="btn-sm-green"
-              style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 16px' }}
-            >
+            <a href={`${API_URL}/download/latest.apk`} className="btn-sm-green" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6, padding: '11px 16px' }}>
               <Download size={16} /> Download Latest {latestRelease ? `v${latestRelease.version}` : 'App'}
             </a>
           </div>
-
           <form onSubmit={publishRelease} style={{ marginBottom: 18 }}>
             <div className="inline-form" style={{ marginBottom: 8 }}>
-              <input
-                className="inline-input"
-                placeholder="New Version (e.g. 1.1.0)"
-                value={relVersion}
-                onChange={(e) => setRelVersion(e.target.value)}
-              />
-              <input
-                className="inline-input"
-                style={{ flex: 2 }}
-                placeholder="Release Notes (e.g. Added Bag Traceability & Survey Pages)"
-                value={relNotes}
-                onChange={(e) => setRelNotes(e.target.value)}
-              />
+              <input className="inline-input" placeholder="New Version (e.g. 1.1.0)" value={relVersion} onChange={(e) => setRelVersion(e.target.value)} />
+              <input className="inline-input" style={{ flex: 2 }} placeholder="Release Notes" value={relNotes} onChange={(e) => setRelNotes(e.target.value)} />
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <label style={{ fontSize: 13, color: '#374151' }}>
-                Select Android Build (<code>.apk</code>):{' '}
-                <input type="file" accept=".apk,application/vnd.android.package-archive" onChange={(e) => setRelFile(e.target.files?.[0] || null)} />
+                Select Android Build (<code>.apk</code>): <input type="file" accept=".apk,application/vnd.android.package-archive" onChange={(e) => setRelFile(e.target.files?.[0] || null)} />
               </label>
-              <button className="btn-sm-green" type="submit" disabled={uploadingRel}>
-                {uploadingRel ? 'Uploading APK...' : 'Publish New Release'}
-              </button>
+              <button className="btn-sm-green" type="submit" disabled={uploadingRel}>{uploadingRel ? 'Uploading APK...' : 'Publish New Release'}</button>
             </div>
           </form>
-
           <div className="table-wrap">
             <table>
-              <thead>
-                <tr><th>Version</th><th>File</th><th>Size</th><th>Release Notes</th><th>Download</th><th style={{ width: 70 }}></th></tr>
-              </thead>
+              <thead><tr><th>Version</th><th>File</th><th>Size</th><th>Release Notes</th><th>Download</th><th style={{ width: 70 }}></th></tr></thead>
               <tbody>
                 {appReleases.map((r) => (
                   <tr key={r.id}>
-                    <td><span className="code-pill">v{r.version}</span></td>
-                    <td>{r.file_name}</td>
-                    <td>{r.file_size_mb} MB</td>
-                    <td style={{ fontSize: 13 }}>{r.release_notes || '-'}</td>
-                    <td>
-                      <a href={`${API_URL}${r.file_url}`} download style={{ color: '#1565c0', fontWeight: 600, fontSize: 13 }}>
-                        Download
-                      </a>
-                    </td>
-                    <td>
-                      <button className="btn-del" onClick={() => delItem(`/api/admin/app-releases/${r.id}`)}>
-                        <Trash2 size={14} />
-                      </button>
-                    </td>
+                    <td><span className="code-pill">v{r.version}</span></td><td>{r.file_name}</td><td>{r.file_size_mb} MB</td><td style={{ fontSize: 13 }}>{r.release_notes || '-'}</td>
+                    <td><a href={`${API_URL}${r.file_url}`} download style={{ color: '#1565c0', fontWeight: 600, fontSize: 13 }}>Download</a></td>
+                    <td><button className="btn-del" onClick={() => delItem(`/api/admin/app-releases/${r.id}`)}><Trash2 size={14} /></button></td>
                   </tr>
                 ))}
-                {appReleases.length === 0 && (
-                  <tr><td colSpan="6">No APK builds uploaded yet.</td></tr>
-                )}
+                {appReleases.length === 0 && <tr><td colSpan="6">No APK builds uploaded yet.</td></tr>}
               </tbody>
             </table>
           </div>

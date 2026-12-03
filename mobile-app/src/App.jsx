@@ -14,6 +14,7 @@ import {
   RefreshCw,
   LogOut,
   Download,
+  Sprout,
 } from 'lucide-react';
 import { db } from './db';
 import { getPendingCount, syncPendingData, API_URL } from './sync';
@@ -21,11 +22,14 @@ import { getPendingCount, syncPendingData, API_URL } from './sync';
 import LoginScreen from './screens/LoginScreen';
 import HomeGrid from './screens/HomeGrid';
 import RegistrationScreen from './screens/RegistrationScreen';
+import InputSupplyScreen from './screens/InputSupplyScreen';
 import BuyingScreen from './screens/BuyingScreen';
 import MappingScreen from './screens/MappingScreen';
 import TrainingScreen from './screens/TrainingScreen';
 import SurveyScreen from './screens/SurveyScreen';
 import ProcessingScreen from './screens/ProcessingScreen';
+
+const APP_VERSION = '1.0.0';
 
 export default function App() {
   const [session, setSession] = useState(null);
@@ -39,6 +43,7 @@ export default function App() {
   const [toast, setToast] = useState('');
   const [farmersList, setFarmersList] = useState([]);
   const [bagsList, setBagsList] = useState([]);
+  const [updateInfo, setUpdateInfo] = useState(null);
 
   const [installPrompt, setInstallPrompt] = useState(null);
   const [isInstalled, setIsInstalled] = useState(
@@ -94,6 +99,23 @@ export default function App() {
     })();
   }, []);
 
+  const checkAppUpdate = async () => {
+    if (!navigator.onLine || simulatedOffline) return;
+    try {
+      const res = await fetch(`${API_URL}/api/app-version`);
+      if (res.ok) {
+        const json = await res.json();
+        if (json.latest && json.latest.version && json.latest.version !== APP_VERSION) {
+          setUpdateInfo(json.latest);
+        } else {
+          setUpdateInfo(null);
+        }
+      }
+    } catch {
+      // Ignore offline
+    }
+  };
+
   const refreshLocalState = async (activeSession = session) => {
     if (!activeSession) return;
     const city = activeSession.agent.city;
@@ -116,6 +138,7 @@ export default function App() {
             products: cfg.products || [],
             processedProducts: cfg.processedProducts || [],
             processingCenters: cfg.processingCenters || [],
+            inputCatalog: cfg.inputCatalog || [],
             trainings: cfg.trainings || [],
             surveyTemplates: cfg.surveyTemplates || [],
             remoteFarmers: cfg.farmers || [],
@@ -164,6 +187,7 @@ export default function App() {
     const result = await syncPendingData();
     setSyncing(false);
     await refreshLocalState(session);
+    await checkAppUpdate();
     if (showNotice && result.syncedCount > 0) {
       showToast(`Auto-synced ${result.syncedCount} offline record(s) to HQ Dashboard!`);
     }
@@ -185,7 +209,10 @@ export default function App() {
   useEffect(() => {
     if (!session) return;
     refreshLocalState(session);
-    if (isOnline) runAutoSync(false);
+    if (isOnline) {
+      runAutoSync(false);
+      checkAppUpdate();
+    }
 
     const handleOnline = () => {
       setNetworkOnline(true);
@@ -219,6 +246,7 @@ export default function App() {
       products: loginData.config.products || [],
       processedProducts: loginData.config.processedProducts || [],
       processingCenters: loginData.config.processingCenters || [],
+      inputCatalog: loginData.config.inputCatalog || [],
       trainings: loginData.config.trainings || [],
       surveyTemplates: loginData.config.surveyTemplates || [],
       remoteFarmers: loginData.config.farmers || [],
@@ -268,6 +296,7 @@ export default function App() {
     products,
     processedProducts,
     processingCenters,
+    inputCatalog,
     trainings,
     surveyTemplates,
   } = session;
@@ -279,7 +308,7 @@ export default function App() {
           <div className="drawer-panel" onClick={(e) => e.stopPropagation()}>
             <h2 style={{ fontSize: 22, marginBottom: 2 }}>AgriConnect</h2>
             <p style={{ fontSize: 13, color: '#a7f3d0', marginBottom: 20 }}>
-              {agent.city} • {agent.province}
+              {agent.city} • {agent.province} • v{APP_VERSION}
             </p>
 
             <button className="drawer-item" onClick={() => navigate('home')}>
@@ -288,6 +317,9 @@ export default function App() {
             <button className="drawer-item" onClick={() => navigate('registration')}>
               <UserPlus size={18} /> Registration
             </button>
+            <button className="drawer-item" onClick={() => navigate('inputs')}>
+              <Sprout size={18} /> Input Supply
+            </button>
             <button className="drawer-item" onClick={() => navigate('buying')}>
               <ShoppingCart size={18} /> Buying Produce
             </button>
@@ -295,13 +327,13 @@ export default function App() {
               <Map size={18} /> Farm Mapping
             </button>
             <button className="drawer-item" onClick={() => navigate('training')}>
-              <GraduationCap size={18} /> Training & Materials
+              <GraduationCap size={18} /> Training &amp; Materials
             </button>
             <button className="drawer-item" onClick={() => navigate('survey')}>
               <ClipboardList size={18} /> Field Survey
             </button>
             <button className="drawer-item" onClick={() => navigate('processing')}>
-              <Settings size={18} /> Processing & Packaging
+              <Settings size={18} /> Processing &amp; Packaging
             </button>
 
             <div style={{ marginTop: 'auto', borderTop: '1px solid rgba(255,255,255,0.15)', paddingTop: 12 }}>
@@ -368,6 +400,42 @@ export default function App() {
       <div className="content-area">
         {toast && <div className="toast">{toast}</div>}
 
+        {updateInfo && isOnline && (
+          <div
+            style={{
+              background: '#eff6ff',
+              border: '1px solid #3b82f6',
+              borderRadius: 12,
+              padding: '10px 12px',
+              marginBottom: 14,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 10,
+            }}
+          >
+            <div style={{ fontSize: 12, color: '#1e3a8a' }}>
+              <strong>🆕 Update v{updateInfo.version} Available!</strong>
+              {updateInfo.release_notes && <div>{updateInfo.release_notes}</div>}
+            </div>
+            <a
+              href={`${API_URL}/download/latest.apk`}
+              style={{
+                background: '#1d63b8',
+                color: 'white',
+                padding: '6px 10px',
+                borderRadius: 8,
+                fontSize: 12,
+                fontWeight: 700,
+                textDecoration: 'none',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              Update Now
+            </a>
+          </div>
+        )}
+
         {screen === 'home' && <HomeGrid onSelect={navigate} />}
         {screen === 'registration' && (
           <RegistrationScreen
@@ -375,6 +443,14 @@ export default function App() {
             wards={wards}
             onSaved={handleAfterSave}
             onGoHome={() => setScreen('home')}
+          />
+        )}
+        {screen === 'inputs' && (
+          <InputSupplyScreen
+            agent={agent}
+            farmers={farmersList}
+            inputCatalog={inputCatalog || []}
+            onSaved={handleAfterSave}
           />
         )}
         {screen === 'buying' && (
