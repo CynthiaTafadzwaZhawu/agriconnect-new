@@ -67,6 +67,108 @@ function getWardNumberStr(ward = '') {
 }
 
 async function initDatabase() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS farmers (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      client_uuid VARCHAR(64) NOT NULL UNIQUE,
+      farmer_code VARCHAR(30) NOT NULL,
+      first_name VARCHAR(100) NOT NULL,
+      surname VARCHAR(100) NOT NULL,
+      gender VARCHAR(20) DEFAULT 'Male',
+      marital_status VARCHAR(30) DEFAULT 'Single',
+      date_of_birth VARCHAR(20) NULL,
+      national_id VARCHAR(50) NULL,
+      farmer_type VARCHAR(50) DEFAULT 'Organic',
+      ward VARCHAR(100) NULL,
+      city VARCHAR(100) NULL,
+      province VARCHAR(100) NULL,
+      has_bank_details TINYINT(1) DEFAULT 0,
+      bank_name VARCHAR(100) NULL,
+      account_number VARCHAR(50) NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS farm_mappings (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      client_uuid VARCHAR(64) NOT NULL UNIQUE,
+      farmer_code VARCHAR(30) NOT NULL,
+      city VARCHAR(100) NULL,
+      coordinates JSON NULL,
+      point_count INT DEFAULT 0,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS purchases (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      client_uuid VARCHAR(64) NOT NULL UNIQUE,
+      farmer_code VARCHAR(30) NOT NULL,
+      city VARCHAR(100) NULL,
+      lot_code VARCHAR(40) NULL,
+      produce_name VARCHAR(100) NOT NULL,
+      weight_kg DECIMAL(10, 2) NOT NULL,
+      price_per_kg DECIMAL(10, 2) NOT NULL,
+      total_payment DECIMAL(10, 2) NOT NULL,
+      purchased_at VARCHAR(40) NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS trainings (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      client_uuid VARCHAR(64) NOT NULL UNIQUE,
+      farmer_code VARCHAR(30) NOT NULL,
+      city VARCHAR(100) NULL,
+      topic VARCHAR(150) NOT NULL,
+      trainer_name VARCHAR(100) NULL,
+      training_date VARCHAR(40) NULL,
+      notes TEXT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS surveys (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      client_uuid VARCHAR(64) NOT NULL UNIQUE,
+      farmer_code VARCHAR(30) NOT NULL,
+      city VARCHAR(100) NULL,
+      survey_title VARCHAR(150) NULL,
+      growth_stage VARCHAR(50) NULL,
+      pest_pressure VARCHAR(50) NULL,
+      answers JSON NULL,
+      general_notes TEXT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS processing_batches (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      client_uuid VARCHAR(64) NOT NULL UNIQUE,
+      batch_code VARCHAR(40) NOT NULL,
+      bag_code VARCHAR(40) NULL,
+      farmer_code VARCHAR(30) NULL,
+      city VARCHAR(100) NULL,
+      processing_center VARCHAR(120) NULL,
+      processed_product VARCHAR(120) NULL,
+      intake_weighing TINYINT(1) DEFAULT 0,
+      quality_grading TINYINT(1) DEFAULT 0,
+      milling_drying TINYINT(1) DEFAULT 0,
+      packaging TINYINT(1) DEFAULT 0,
+      package_weight_kg DECIMAL(10, 2) DEFAULT 0,
+      package_unit VARCHAR(30) DEFAULT 'kg',
+      dispatch_gmb TINYINT(1) DEFAULT 0,
+      bag_status VARCHAR(40) DEFAULT 'OK',
+      issue_note TEXT NULL,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    )
+  `);
+
   const alters = [
     'ALTER TABLE farmers ADD COLUMN province VARCHAR(100) NULL',
     'ALTER TABLE farmers ADD COLUMN gender VARCHAR(20) DEFAULT "Male"',
