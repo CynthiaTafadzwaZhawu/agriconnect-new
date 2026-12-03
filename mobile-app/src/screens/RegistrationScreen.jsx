@@ -2,13 +2,15 @@ import { useState } from 'react';
 import { db } from '../db';
 import { makeUuid, generateFarmerCode } from '../utils';
 
-export default function RegistrationScreen({ agent, wards, onSaved, onGoHome }) {
+export default function RegistrationScreen({ agent, wards, farmers = [], onSaved, onGoHome }) {
   const [firstName, setFirstName] = useState('');
   const [surname, setSurname] = useState('');
   const [gender, setGender] = useState('Male');
   const [maritalStatus, setMaritalStatus] = useState('Single');
   const [dob, setDob] = useState('');
   const [nationalId, setNationalId] = useState('');
+  const [cellNumber, setCellNumber] = useState('');
+  const [hectares, setHectares] = useState('');
   const [farmerType, setFarmerType] = useState('Organic');
   const [ward, setWard] = useState(wards[0]?.ward || '');
   const [hasBank, setHasBank] = useState(false);
@@ -22,14 +24,14 @@ export default function RegistrationScreen({ agent, wards, onSaved, onGoHome }) 
     if (saving) return;
 
     const cleanId = nationalId.trim().toUpperCase();
-    const idPattern = /^\d{2}-\d{6,7}[A-Z]\d{2}$/;
+    const idPattern = /^\d{2}-?\d{5,8}-?[A-Z]-?\d{2}$/;
 
     if (!firstName || !surname || !dob || !cleanId || !ward) {
       alert('Please fill First Name, Surname, Date of Birth, National ID, and Ward.');
       return;
     }
     if (!idPattern.test(cleanId)) {
-      alert('Invalid National ID format. Use format like: 63-2172505B42');
+      alert('Invalid National ID format. Use format like: 63-2172505B42 or 63-989578-N-77');
       return;
     }
     if (hasBank && (!bankName || !accountNumber)) {
@@ -39,7 +41,7 @@ export default function RegistrationScreen({ agent, wards, onSaved, onGoHome }) 
 
     setSaving(true);
     try {
-      const farmerCode = generateFarmerCode(agent.city);
+      const farmerCode = generateFarmerCode(agent.city, ward, farmers);
       await db.farmers.add({
         client_uuid: makeUuid(),
         farmer_code: farmerCode,
@@ -49,6 +51,8 @@ export default function RegistrationScreen({ agent, wards, onSaved, onGoHome }) 
         marital_status: maritalStatus,
         date_of_birth: dob,
         national_id: cleanId,
+        cell_number: cellNumber.trim(),
+        hectares: Number(hectares || 0),
         farmer_type: farmerType,
         ward,
         city: agent.city,
@@ -65,6 +69,8 @@ export default function RegistrationScreen({ agent, wards, onSaved, onGoHome }) 
       setMaritalStatus('Single');
       setDob('');
       setNationalId('');
+      setCellNumber('');
+      setHectares('');
       setHasBank(false);
       setBankName('');
       setAccountNumber('');
@@ -142,14 +148,37 @@ export default function RegistrationScreen({ agent, wards, onSaved, onGoHome }) 
         />
       </div>
       <div className="form-group">
-        <label>ID Number (Format: 63-2172405BD34)</label>
+        <label>ID Number (e.g. 63-2172505B42 or 63-989578-N-77)</label>
         <input
           className="form-input"
-          placeholder="63-2172505B42"
-          maxLength={14}
+          placeholder="63-989578-N-77"
+          maxLength={16}
           value={nationalId}
           onChange={(e) => setNationalId(e.target.value.toUpperCase())}
         />
+      </div>
+      <div className="two-col">
+        <div className="form-group">
+          <label>Cell Number</label>
+          <input
+            className="form-input"
+            type="tel"
+            placeholder="0776501399"
+            value={cellNumber}
+            onChange={(e) => setCellNumber(e.target.value)}
+          />
+        </div>
+        <div className="form-group">
+          <label>Hectarage (ha)</label>
+          <input
+            className="form-input"
+            type="number"
+            step="0.01"
+            placeholder="e.g. 0.10"
+            value={hectares}
+            onChange={(e) => setHectares(e.target.value)}
+          />
+        </div>
       </div>
       <div className="form-group">
         <label>Farmer Type</label>
@@ -168,7 +197,7 @@ export default function RegistrationScreen({ agent, wards, onSaved, onGoHome }) 
       </div>
 
       <div className="form-group">
-        <label>Province & City (Assigned)</label>
+        <label>Province &amp; City (Assigned)</label>
         <div className="two-col">
           <input className="form-input" value={agent.province} disabled />
           <input className="form-input" value={agent.city} disabled />

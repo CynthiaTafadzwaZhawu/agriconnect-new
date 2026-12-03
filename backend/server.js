@@ -26,11 +26,54 @@ const storage = multer.diskStorage({
 });
 const upload = multer({ storage, limits: { fileSize: 150 * 1024 * 1024 } });
 
+function cleanNumber(val) {
+  if (val === null || val === undefined || val === '') return 0;
+  const cleaned = String(val).replace(/[^0-9.-]/g, '');
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : 0;
+}
+
+const DISTRICT_CODES = {
+  chiredzi: 'CR',
+  mwenezi: 'MW',
+  chipinge: 'CP',
+  beitbridge: 'BB',
+  hurungwe: 'HR',
+  binga: 'BN',
+  nyaminyami: 'NY',
+  mbire: 'MB',
+  rushinga: 'RS',
+  'mt. darwin': 'MD',
+  'mt darwin': 'MD',
+  murewa: 'MR',
+  mudzi: 'MU',
+  gwanda: 'GW',
+  mutoko: 'MT',
+  zvimba: 'ZV',
+  kadoma: 'KD',
+  marondera: 'MA',
+};
+
+function getDistrict2Code(district = '') {
+  const key = String(district).trim().toLowerCase();
+  if (DISTRICT_CODES[key]) return DISTRICT_CODES[key];
+  const letters = key.replace(/[^a-z]/g, '').toUpperCase();
+  return (letters.slice(0, 2) || 'AG').padEnd(2, 'X');
+}
+
+function getWardNumberStr(ward = '') {
+  const m = String(ward).match(/(\d+)/);
+  return m ? m[1] : '1';
+}
+
 async function initDatabase() {
   const alters = [
     'ALTER TABLE farmers ADD COLUMN province VARCHAR(100) NULL',
     'ALTER TABLE farmers ADD COLUMN gender VARCHAR(20) DEFAULT "Male"',
     'ALTER TABLE farmers ADD COLUMN marital_status VARCHAR(30) DEFAULT "Single"',
+    'ALTER TABLE farmers ADD COLUMN cell_number VARCHAR(40) NULL',
+    'ALTER TABLE farmers ADD COLUMN hectares DECIMAL(10, 2) DEFAULT 0',
+    'ALTER TABLE farmers ADD COLUMN remarks VARCHAR(255) NULL',
     'ALTER TABLE farmers ADD COLUMN bank_name VARCHAR(100) NULL',
     'ALTER TABLE farmers ADD COLUMN account_number VARCHAR(50) NULL',
     'ALTER TABLE farm_mappings ADD COLUMN city VARCHAR(100) NULL',
@@ -214,9 +257,9 @@ async function initDatabase() {
     await pool.query(`
       INSERT IGNORE INTO input_catalog (name, unit, unit_cost) VALUES
       ('Rosella Seed', 'kg', 12.00),
+      ('Chilli Seedlings', 'Seedlings', 0.02),
       ('Organic Compost', '50kg Bags', 15.00),
-      ('Bio-Pesticide', 'Litres', 8.50),
-      ('Packing Sacks', 'Units', 1.00)
+      ('Bio-Pesticide', 'Litres', 8.50)
     `);
   }
 
@@ -234,7 +277,8 @@ async function initDatabase() {
     await pool.query(`
       INSERT IGNORE INTO products (name, price_per_kg) VALUES
       ('Rosella', 2.50),
-      ('Marula', 1.80)
+      ('Marula', 1.80),
+      ('Birds Eye Chillies', 2.00)
     `);
   }
 
@@ -576,72 +620,200 @@ app.put('/api/admin/bags/flag', async (req, res) => {
 
 // ================= BULK EXCEL IMPORT ENDPOINT =================
 app.post('/api/admin/import', async (req, res) => {
-  const { type, rows = [] } = req.body;
+  const { type, rows = [], defaultCrop = 'Birds Eye Chillies', quantityTarget = 'buying' } = req.body;
   if (!type || !Array.isArray(rows) || rows.length === 0) {
     return res.status(400).json({ error: 'Import type and non-empty rows are required.' });
   }
 
   const conn = await pool.getConnection();
-  let importedCount = 0;
+  let importedFarmers = 0;
+  let importedRecords = 0;
 
   try {
     await conn.beginTransaction();
 
-    if (type === 'farmers') {
+    // Pre-fetch counts per district+ward for generating AMW5-0001 codes if missing
+    const seqMap = {};
+
+    const nextGrowerCode = async (district, ward) => {
+      const d2 = getDistrict2Code(district);
+      const wNum = getWardNumberStr(ward);
+      const key = `A${d2}${wNum}`;
+      if (!seqMap[key]) {
+        const [[{ cnt }]] = await conn.query(
+          'SELECT COUNT(*) AS cnt FROM farmers WHERE farmer_code LIKE ?',
+          [`${key}-%`]
+        );
+        seqMap[key] = cnt;
+      }
+      seqMap[key] += 1;
+      return `${key}-${String(seqMap[key]).padStart(4, '0')}`;
+    };
+
+    if (type === 'consolidated') {
       for (const r of rows) {
-        if (!r.first_name && !r.surname) continue;
-        const city = String(r.city || 'Kadoma').trim();
-        const code = String(r.farmer_code || `${city.slice(0, 2).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`).trim();
+        const rawCode = String(r.farmer_code || '').trim();
+        const province = String(r.province || '').trim();
+        const district = String(r.city || '').trim();
+        const wardRaw = String(r.ward || '').trim();
+
+        // Skip TOTAL / empty summary rows
+        if (province.toUpperCase() === 'TOTAL' || (!rawCode && !r.first_name && !district)) continue;
+
+        const wardFormatted = wardRaw ? (wardRaw.toLowerCase().includes('ward') ? wardRaw : `Ward ${wardRaw}`) : '';
+
+        // 1. Auto-register Province -> District -> Ward
+        if (province && district && wardFormatted) {
+          await conn.query(
+            'INSERT IGNORE INTO locations (province, city, ward) VALUES (?, ?, ?)',
+            [province, district, wardFormatted]
+          );
+        }
+
+        // 2. Determine Grower Code (keep existing like AMW1-0001, or generate using company formula)
+        const farmerCode = rawCode || (await nextGrowerCode(district, wardRaw));
+        const firstName = String(r.first_name || r.remarks || 'Group Plot').trim();
+        const surname = String(r.surname || (r.first_name ? '' : 'IRRB')).trim();
+        const gender = String(r.gender || '').trim().toLowerCase() === 'female' ? 'Female' : 'Male';
+        const hectares = cleanNumber(r.hectares);
+
         await conn.query(
           `INSERT INTO farmers
-          (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, farmer_type, ward, city, province, has_bank_details, bank_name, account_number)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, cell_number, hectares, remarks, farmer_type, ward, city, province, has_bank_details, bank_name, account_number)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON DUPLICATE KEY UPDATE
+            first_name = VALUES(first_name),
+            surname = VALUES(surname),
+            cell_number = COALESCE(NULLIF(VALUES(cell_number), ''), cell_number),
+            hectares = IF(VALUES(hectares) > 0, VALUES(hectares), hectares),
+            remarks = COALESCE(NULLIF(VALUES(remarks), ''), remarks),
+            ward = COALESCE(NULLIF(VALUES(ward), ''), ward),
+            city = COALESCE(NULLIF(VALUES(city), ''), city)`,
+          [
+            crypto.randomUUID(),
+            farmerCode,
+            firstName,
+            surname,
+            gender,
+            String(r.marital_status || 'Single').trim(),
+            String(r.date_of_birth || '').trim(),
+            String(r.national_id || 'N/A').trim(),
+            String(r.cell_number || '').trim(),
+            hectares,
+            String(r.remarks || '').trim(),
+            ['Organic', 'Inorganic', 'Both'].includes(r.farmer_type) ? r.farmer_type : 'Organic',
+            wardFormatted,
+            district,
+            province,
+            r.bank_name || r.account_number ? 1 : 0,
+            r.bank_name || null,
+            r.account_number || null,
+          ]
+        );
+        importedFarmers++;
+
+        // 3. Auto-populate Buying OR Input Supply from Quantity & Value
+        const qty = cleanNumber(r.quantity);
+        const val = cleanNumber(r.value);
+        if (qty > 0 || val > 0) {
+          const unitRate = qty > 0 && val > 0 ? Number((val / qty).toFixed(4)) : 0;
+          if (quantityTarget === 'inputs') {
+            await conn.query(
+              `INSERT INTO input_supplies (client_uuid, farmer_code, city, input_name, quantity, unit, unit_cost, total_value, supply_type, supplied_at, notes)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                crypto.randomUUID(),
+                farmerCode,
+                district,
+                defaultCrop || 'Seedlings',
+                qty,
+                'Units',
+                unitRate,
+                val,
+                'Grant',
+                new Date().toISOString().slice(0, 10),
+                String(r.remarks || '').trim(),
+              ]
+            );
+          } else {
+            await conn.query(
+              `INSERT INTO purchases (client_uuid, farmer_code, city, produce_name, weight_kg, price_per_kg, total_payment, purchased_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                crypto.randomUUID(),
+                farmerCode,
+                district,
+                defaultCrop || 'Birds Eye Chillies',
+                qty,
+                unitRate,
+                val,
+                new Date().toISOString().slice(0, 10),
+              ]
+            );
+          }
+          importedRecords++;
+        }
+      }
+      await conn.commit();
+      return res.json({
+        success: true,
+        importedCount: importedFarmers,
+        details: `${importedFarmers} farmers & ${importedRecords} ${quantityTarget} records imported`,
+      });
+    }
+
+    if (type === 'farmers') {
+      for (const r of rows) {
+        if (String(r.province || '').toUpperCase() === 'TOTAL') continue;
+        if (!r.first_name && !r.surname && !r.farmer_code) continue;
+        const city = String(r.city || 'Kadoma').trim();
+        const code = String(r.farmer_code || '').trim() || (await nextGrowerCode(city, r.ward || '1'));
+        const wardRaw = String(r.ward || '').trim();
+        const wardFormatted = wardRaw ? (wardRaw.toLowerCase().includes('ward') ? wardRaw : `Ward ${wardRaw}`) : '';
+
+        if (r.province && city && wardFormatted) {
+          await conn.query('INSERT IGNORE INTO locations (province, city, ward) VALUES (?, ?, ?)', [String(r.province).trim(), city, wardFormatted]);
+        }
+
+        await conn.query(
+          `INSERT INTO farmers
+          (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, cell_number, hectares, remarks, farmer_type, ward, city, province, has_bank_details, bank_name, account_number)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON DUPLICATE KEY UPDATE
             first_name = VALUES(first_name),
             surname = VALUES(surname),
             ward = VALUES(ward),
             city = VALUES(city)`,
           [
-            crypto.randomUUID(),
-            code,
-            String(r.first_name || '').trim(),
-            String(r.surname || '').trim(),
-            r.gender === 'Female' ? 'Female' : 'Male',
-            String(r.marital_status || 'Single').trim(),
-            String(r.date_of_birth || '').trim(),
-            String(r.national_id || 'N/A').trim(),
+            crypto.randomUUID(), code, String(r.first_name || 'Group').trim(), String(r.surname || '').trim(),
+            String(r.gender || '').toLowerCase() === 'female' ? 'Female' : 'Male',
+            String(r.marital_status || 'Single').trim(), String(r.date_of_birth || '').trim(),
+            String(r.national_id || 'N/A').trim(), String(r.cell_number || '').trim(),
+            cleanNumber(r.hectares), String(r.remarks || '').trim(),
             ['Organic', 'Inorganic', 'Both'].includes(r.farmer_type) ? r.farmer_type : 'Organic',
-            String(r.ward || '').trim(),
-            city,
-            String(r.province || '').trim(),
-            r.bank_name || r.account_number ? 1 : 0,
-            r.bank_name || null,
-            r.account_number || null,
+            wardFormatted, city, String(r.province || '').trim(),
+            r.bank_name || r.account_number ? 1 : 0, r.bank_name || null, r.account_number || null,
           ]
         );
-        importedCount++;
+        importedRecords++;
       }
     } else if (type === 'buying') {
       for (const r of rows) {
-        if (!r.farmer_code || !r.weight_kg) continue;
-        const w = Number(r.weight_kg || 0);
-        const p = Number(r.price_per_kg || 0);
-        const tot = r.total_payment ? Number(r.total_payment) : Number((w * p).toFixed(2));
+        const w = cleanNumber(r.weight_kg);
+        const tot = cleanNumber(r.total_payment);
+        if (!r.farmer_code || (w <= 0 && tot <= 0)) continue;
+        const p = cleanNumber(r.price_per_kg) || (w > 0 && tot > 0 ? Number((tot / w).toFixed(4)) : 0);
+        const finalTot = tot > 0 ? tot : Number((w * p).toFixed(2));
         await conn.query(
           `INSERT INTO purchases (client_uuid, farmer_code, city, produce_name, weight_kg, price_per_kg, total_payment, purchased_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
           [
-            crypto.randomUUID(),
-            String(r.farmer_code).trim(),
-            String(r.city || '').trim(),
-            String(r.produce_name || 'Rosella').trim(),
-            w,
-            p,
-            tot,
+            crypto.randomUUID(), String(r.farmer_code).trim(), String(r.city || '').trim(),
+            String(r.produce_name || defaultCrop || 'Rosella').trim(), w, p, finalTot,
             r.purchased_at ? String(r.purchased_at) : new Date().toISOString().slice(0, 10),
           ]
         );
-        importedCount++;
+        importedRecords++;
       }
     } else if (type === 'trainings') {
       for (const r of rows) {
@@ -650,45 +822,36 @@ app.post('/api/admin/import', async (req, res) => {
           `INSERT INTO trainings (client_uuid, farmer_code, city, topic, trainer_name, training_date, notes)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
           [
-            crypto.randomUUID(),
-            String(r.farmer_code).trim(),
-            String(r.city || '').trim(),
-            String(r.topic).trim(),
-            String(r.trainer_name || '').trim(),
-            String(r.training_date || new Date().toISOString().slice(0, 10)).trim(),
-            String(r.notes || '').trim(),
+            crypto.randomUUID(), String(r.farmer_code).trim(), String(r.city || '').trim(),
+            String(r.topic).trim(), String(r.trainer_name || '').trim(),
+            String(r.training_date || new Date().toISOString().slice(0, 10)).trim(), String(r.notes || '').trim(),
           ]
         );
-        importedCount++;
+        importedRecords++;
       }
     } else if (type === 'inputs') {
       for (const r of rows) {
-        if (!r.farmer_code || !r.input_name || !r.quantity) continue;
-        const qty = Number(r.quantity || 0);
-        const cost = Number(r.unit_cost || 0);
+        const qty = cleanNumber(r.quantity);
+        if (!r.farmer_code || qty <= 0) continue;
+        const val = cleanNumber(r.total_value);
+        const cost = cleanNumber(r.unit_cost) || (qty > 0 && val > 0 ? Number((val / qty).toFixed(4)) : 0);
+        const finalVal = val > 0 ? val : Number((qty * cost).toFixed(2));
         await conn.query(
           `INSERT INTO input_supplies (client_uuid, farmer_code, city, input_name, quantity, unit, unit_cost, total_value, supply_type, supplied_at, notes)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
-            crypto.randomUUID(),
-            String(r.farmer_code).trim(),
-            String(r.city || '').trim(),
-            String(r.input_name).trim(),
-            qty,
-            String(r.unit || 'kg').trim(),
-            cost,
-            Number((qty * cost).toFixed(2)),
-            String(r.supply_type || 'Grant').trim(),
-            String(r.supplied_at || new Date().toISOString().slice(0, 10)).trim(),
-            String(r.notes || '').trim(),
+            crypto.randomUUID(), String(r.farmer_code).trim(), String(r.city || '').trim(),
+            String(r.input_name || 'Seedlings').trim(), qty, String(r.unit || 'kg').trim(),
+            cost, finalVal, String(r.supply_type || 'Grant').trim(),
+            String(r.supplied_at || new Date().toISOString().slice(0, 10)).trim(), String(r.notes || '').trim(),
           ]
         );
-        importedCount++;
+        importedRecords++;
       }
     }
 
     await conn.commit();
-    res.json({ success: true, importedCount });
+    res.json({ success: true, importedCount: importedRecords });
   } catch (err) {
     await conn.rollback();
     console.error('Import Error:', err);
@@ -719,12 +882,13 @@ app.post('/api/sync', async (req, res) => {
     for (const f of farmers) {
       await conn.query(
         `INSERT IGNORE INTO farmers 
-        (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, farmer_type, ward, city, province, has_bank_details, bank_name, account_number)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, cell_number, hectares, remarks, farmer_type, ward, city, province, has_bank_details, bank_name, account_number)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           f.client_uuid, f.farmer_code, f.first_name, f.surname,
           f.gender || 'Male', f.marital_status || 'Single', f.date_of_birth || '',
-          f.national_id, f.farmer_type || 'Organic', f.ward || '', f.city || '', f.province || '',
+          f.national_id, f.cell_number || '', cleanNumber(f.hectares), f.remarks || '',
+          f.farmer_type || 'Organic', f.ward || '', f.city || '', f.province || '',
           f.has_bank_details ? 1 : 0, f.bank_name || null, f.account_number || null,
         ]
       );

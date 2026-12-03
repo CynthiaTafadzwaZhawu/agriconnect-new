@@ -441,6 +441,7 @@ export default function App() {
           <RegistrationScreen
             agent={agent}
             wards={wards}
+            farmers={farmersList}
             onSaved={handleAfterSave}
             onGoHome={() => setScreen('home')}
           />
