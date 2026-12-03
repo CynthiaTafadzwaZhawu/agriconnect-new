@@ -3,11 +3,13 @@ import { db } from './db';
 export const API_URL = import.meta.env.DEV
   ? `http://${window.location.hostname}:5000`
   : window.location.origin;
+
 export async function getPendingCount() {
   const counts = await Promise.all([
     db.farmers.where('syncStatus').equals('pending').count(),
     db.mappings.where('syncStatus').equals('pending').count(),
     db.purchases.where('syncStatus').equals('pending').count(),
+    db.input_supplies.where('syncStatus').equals('pending').count(),
     db.trainings.where('syncStatus').equals('pending').count(),
     db.surveys.where('syncStatus').equals('pending').count(),
     db.processing.where('syncStatus').equals('pending').count(),
@@ -20,10 +22,11 @@ export async function syncPendingData() {
     return { status: 'offline', syncedCount: 0 };
   }
 
-  const [farmers, mappings, purchases, trainings, surveys, processing] = await Promise.all([
+  const [farmers, mappings, purchases, inputSupplies, trainings, surveys, processing] = await Promise.all([
     db.farmers.where('syncStatus').equals('pending').toArray(),
     db.mappings.where('syncStatus').equals('pending').toArray(),
     db.purchases.where('syncStatus').equals('pending').toArray(),
+    db.input_supplies.where('syncStatus').equals('pending').toArray(),
     db.trainings.where('syncStatus').equals('pending').toArray(),
     db.surveys.where('syncStatus').equals('pending').toArray(),
     db.processing.where('syncStatus').equals('pending').toArray(),
@@ -33,6 +36,7 @@ export async function syncPendingData() {
     farmers.length +
     mappings.length +
     purchases.length +
+    inputSupplies.length +
     trainings.length +
     surveys.length +
     processing.length;
@@ -49,6 +53,7 @@ export async function syncPendingData() {
         farmers,
         mappings,
         purchases,
+        inputSupplies,
         trainings,
         surveys,
         processing,
@@ -63,6 +68,7 @@ export async function syncPendingData() {
         db.farmers.where('syncStatus').equals('pending').modify({ syncStatus: 'synced' }),
         db.mappings.where('syncStatus').equals('pending').modify({ syncStatus: 'synced' }),
         db.purchases.where('syncStatus').equals('pending').modify({ syncStatus: 'synced' }),
+        db.input_supplies.where('syncStatus').equals('pending').modify({ syncStatus: 'synced' }),
         db.trainings.where('syncStatus').equals('pending').modify({ syncStatus: 'synced' }),
         db.surveys.where('syncStatus').equals('pending').modify({ syncStatus: 'synced' }),
         db.processing.where('syncStatus').equals('pending').modify({ syncStatus: 'synced' }),

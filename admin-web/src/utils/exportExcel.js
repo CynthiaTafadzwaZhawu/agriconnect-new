@@ -9,7 +9,6 @@ export function getRecordDateStr(val) {
   if (!val) return '';
   const d = new Date(val);
   if (Number.isNaN(d.getTime())) return String(val).slice(0, 10);
-  // Local YYYY-MM-DD
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
@@ -36,7 +35,7 @@ export function filterByDateRange(rows, getDateField, rangeMode, fromDate, toDat
     const d = new Date(now);
     d.setDate(d.getDate() - 30);
     startStr = getRecordDateStr(d);
-    } else if (rangeMode === 'year') {
+  } else if (rangeMode === 'year') {
     const d = new Date(now);
     d.setDate(d.getDate() - 365);
     startStr = getRecordDateStr(d);
@@ -74,7 +73,6 @@ export function downloadExcelCsv(filename, headers, rows) {
     headers.map(csvCell).join(','),
     ...rows.map((r) => r.map(csvCell).join(',')),
   ];
-  // \uFEFF UTF-8 BOM ensures Microsoft Excel opens columns cleanly
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -114,22 +112,32 @@ export function exportDatasetToExcel({ dataset, data, cityFilter, rangeMode, fro
     return rows.length;
   }
 
+  if (dataset === 'inputs') {
+    const rows = filterByDateRange(data.inputSupplies || [], (r) => r.supplied_at || r.created_at, rangeMode, fromDate, toDate);
+    downloadExcelCsv(
+      `AgriConnect_InputSupplies_${cityTag}_${dateTag}.csv`,
+      ['Date Given', 'Farmer Code', 'Farmer Name', 'City', 'Ward', 'Input Item', 'Quantity', 'Unit', 'Unit Cost ($)', 'Total Value ($)', 'Terms', 'Notes'],
+      rows.map((i) => [
+        getRecordDateStr(i.supplied_at || i.created_at), i.farmer_code,
+        i.first_name ? `${i.first_name} ${i.surname}` : '', i.resolved_city || i.city || '', i.ward || '',
+        i.input_name, Number(i.quantity).toFixed(2), i.unit || 'kg',
+        Number(i.unit_cost || 0).toFixed(2), Number(i.total_value || 0).toFixed(2),
+        i.supply_type || 'Grant', i.notes || '',
+      ])
+    );
+    return rows.length;
+  }
+
   if (dataset === 'buying') {
     const rows = filterByDateRange(data.purchases || [], (r) => r.purchased_at || r.created_at, rangeMode, fromDate, toDate);
     downloadExcelCsv(
       `AgriConnect_Buying_${cityTag}_${dateTag}.csv`,
       ['Date', 'Farmer Code', 'Farmer Name', 'City', 'Ward', 'Product', 'Weight (kg)', 'Price per kg ($)', 'Total Paid ($)', 'Lot Code'],
       rows.map((p) => [
-        getRecordDateStr(p.purchased_at || p.created_at),
-        p.farmer_code,
-        p.first_name ? `${p.first_name} ${p.surname}` : '',
-        p.resolved_city || p.city || '',
-        p.ward || '',
-        p.produce_name,
-        Number(p.weight_kg).toFixed(2),
-        Number(p.price_per_kg).toFixed(2),
-        Number(p.total_payment).toFixed(2),
-        p.lot_code || '',
+        getRecordDateStr(p.purchased_at || p.created_at), p.farmer_code,
+        p.first_name ? `${p.first_name} ${p.surname}` : '', p.resolved_city || p.city || '', p.ward || '',
+        p.produce_name, Number(p.weight_kg).toFixed(2), Number(p.price_per_kg).toFixed(2),
+        Number(p.total_payment).toFixed(2), p.lot_code || '',
       ])
     );
     return rows.length;

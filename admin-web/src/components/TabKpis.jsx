@@ -11,6 +11,7 @@ import {
   Package,
   Truck,
   Clock,
+  Sprout,
 } from 'lucide-react';
 
 function KpiCard({ label, value, sub, icon: Icon, color = '#245c3c' }) {
@@ -27,7 +28,7 @@ function KpiCard({ label, value, sub, icon: Icon, color = '#245c3c' }) {
 }
 
 export default function TabKpis({ tab, data }) {
-  if (tab === 'console') return null;
+  if (tab === 'console' || tab === 'import') return null;
 
   const farmers = data.farmers || [];
   const purchases = data.purchases || [];
@@ -35,50 +36,38 @@ export default function TabKpis({ tab, data }) {
   const trainings = data.trainings || [];
   const surveys = data.surveys || [];
   const processing = data.processing || [];
+  const inputs = data.inputSupplies || [];
 
-  // OVERVIEW
   if (tab === 'overview') {
     return (
       <div className="kpi-grid">
-        <KpiCard
-          label="Registered Farmers"
-          value={data.analytics.totalFarmers}
-          sub={`${data.analytics.totalMappings} GPS mapped farms`}
-          icon={Users}
-          color="#245c3c"
-        />
-        <KpiCard
-          label="Produce Purchased"
-          value={`${Number(data.analytics.totalWeightKg || 0).toFixed(1)} kg`}
-          sub={`Across ${data.analytics.totalPurchases} transactions`}
-          icon={Scale}
-          color="#1565c0"
-        />
-        <KpiCard
-          label="Total Payouts"
-          value={`$${Number(data.analytics.totalSpentUsd || 0).toFixed(2)}`}
-          sub="Paid to field farmers"
-          icon={DollarSign}
-          color="#16a34a"
-        />
-        <KpiCard
-          label="Surveys & Training"
-          value={data.analytics.totalSurveys + data.analytics.totalTrainings}
-          sub={`${data.analytics.totalSurveys} surveys • ${data.analytics.totalTrainings} trainings`}
-          icon={ClipboardList}
-          color="#963718"
-        />
+        <KpiCard label="Registered Farmers" value={data.analytics.totalFarmers} sub={`${data.analytics.totalMappings} GPS mapped farms`} icon={Users} color="#245c3c" />
+        <KpiCard label="Produce Purchased" value={`${Number(data.analytics.totalWeightKg || 0).toFixed(1)} kg`} sub={`Across ${data.analytics.totalPurchases} transactions`} icon={Scale} color="#1565c0" />
+        <KpiCard label="Total Payouts" value={`$${Number(data.analytics.totalSpentUsd || 0).toFixed(2)}`} sub="Paid to field farmers" icon={DollarSign} color="#16a34a" />
+        <KpiCard label="Inputs & Training" value={inputs.length + trainings.length} sub={`${inputs.length} input supplies • ${trainings.length} trainings`} icon={Sprout} color="#047857" />
       </div>
     );
   }
 
-  // FARMERS
+  if (tab === 'inputs') {
+    const totalVal = inputs.reduce((s, i) => s + Number(i.total_value || 0), 0);
+    const uniqueFarmers = new Set(inputs.map((i) => i.farmer_code).filter(Boolean)).size;
+    const credits = inputs.filter((i) => i.supply_type === 'Credit').length;
+    return (
+      <div className="kpi-grid">
+        <KpiCard label="Total Input Supplies" value={inputs.length} sub="Distributions recorded" icon={Sprout} color="#047857" />
+        <KpiCard label="Farmers Supplied" value={uniqueFarmers} sub="Unique farmers supported" icon={Users} color="#245c3c" />
+        <KpiCard label="Total Input Value" value={`$${totalVal.toFixed(2)}`} sub="Estimated cost distributed" icon={DollarSign} color="#1565c0" />
+        <KpiCard label="Grants vs Credit" value={`${inputs.length - credits} / ${credits}`} sub="Free Grants vs Recoverable Credit" icon={CheckCircle} color="#d97706" />
+      </div>
+    );
+  }
+
   if (tab === 'farmers') {
     const male = farmers.filter((f) => (f.gender || 'Male') === 'Male').length;
     const female = farmers.filter((f) => f.gender === 'Female').length;
     const organic = farmers.filter((f) => f.farmer_type === 'Organic').length;
     const banked = farmers.filter((f) => f.has_bank_details).length;
-
     return (
       <div className="kpi-grid">
         <KpiCard label="Total Farmers" value={farmers.length} sub="Registered in field" icon={Users} color="#245c3c" />
@@ -89,12 +78,10 @@ export default function TabKpis({ tab, data }) {
     );
   }
 
-  // BUYING
   if (tab === 'buying') {
     const totalKg = Number(data.analytics.totalWeightKg || 0);
     const totalUsd = Number(data.analytics.totalSpentUsd || 0);
     const avgPrice = totalKg > 0 ? totalUsd / totalKg : 0;
-
     return (
       <div className="kpi-grid">
         <KpiCard label="Total Purchases" value={purchases.length} sub="Recorded buying batches" icon={ShoppingCart} color="#245c3c" />
@@ -105,13 +92,11 @@ export default function TabKpis({ tab, data }) {
     );
   }
 
-  // FARM MAPPING
   if (tab === 'mapping') {
     const totalPoints = mappings.reduce((s, m) => s + Number(m.point_count || 0), 0);
     const uniqueMappedFarmers = new Set(mappings.map((m) => m.farmer_code)).size;
     const pctMapped = farmers.length > 0 ? Math.round((uniqueMappedFarmers / farmers.length) * 100) : 0;
     const citiesCount = new Set(mappings.map((m) => m.resolved_city || m.city).filter(Boolean)).size;
-
     return (
       <div className="kpi-grid">
         <KpiCard label="Mapped Farms" value={mappings.length} sub="GPS boundaries saved" icon={MapPin} color="#1565c0" />
@@ -122,12 +107,10 @@ export default function TabKpis({ tab, data }) {
     );
   }
 
-  // TRAINING
   if (tab === 'training') {
     const uniqueTopics = new Set(trainings.map((t) => t.topic).filter(Boolean)).size;
     const uniqueTrainedFarmers = new Set(trainings.map((t) => t.farmer_code).filter(Boolean)).size;
     const uniqueTrainers = new Set(trainings.map((t) => t.trainer_name).filter(Boolean)).size;
-
     return (
       <div className="kpi-grid">
         <KpiCard label="Training Sessions" value={trainings.length} sub="Total farmer records" icon={GraduationCap} color="#5e35b1" />
@@ -138,12 +121,10 @@ export default function TabKpis({ tab, data }) {
     );
   }
 
-  // FIELD SURVEYS
   if (tab === 'surveys') {
     const highPest = surveys.filter((s) => s.pest_pressure === 'High').length;
     const lowNonePest = surveys.filter((s) => s.pest_pressure !== 'High').length;
     const surveyTypes = new Set(surveys.map((s) => s.survey_title).filter(Boolean)).size;
-
     return (
       <div className="kpi-grid">
         <KpiCard label="Surveys Completed" value={surveys.length} sub="Synced from field" icon={ClipboardList} color="#963718" />
@@ -154,12 +135,10 @@ export default function TabKpis({ tab, data }) {
     );
   }
 
-  // PROCESSING & PACKAGING
   if (tab === 'processing') {
     const dispatched = processing.filter((p) => p.dispatch_gmb).length;
     const inProgress = processing.length - dispatched;
     const totalOutput = processing.reduce((s, p) => s + Number(p.package_weight_kg || 0), 0);
-
     return (
       <div className="kpi-grid">
         <KpiCard label="Total Batches" value={processing.length} sub="In processing pipeline" icon={Package} color="#245c3c" />
