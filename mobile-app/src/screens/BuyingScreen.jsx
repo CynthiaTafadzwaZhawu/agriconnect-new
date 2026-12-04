@@ -1,9 +1,194 @@
 import { useState } from 'react';
-import { History } from 'lucide-react';
+import { History, Printer } from 'lucide-react';
 import { db } from '../db';
 import { makeUuid, buildBagCode } from '../utils';
 import FarmerCodeField from '../components/FarmerCodeField';
 import MobilePager from '../components/MobilePager';
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function formatStickerDate(iso) {
+  const d = iso ? new Date(iso) : new Date();
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${dd}.${mm}.${yyyy}`;
+}
+
+function formatMass(kg) {
+  const n = Number(kg);
+  if (!Number.isFinite(n)) return '';
+  const text = Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
+  return `${text} kg`;
+}
+
+function stickerRows(labels) {
+  const dateText = formatStickerDate(labels.purchasedAt);
+  return (labels.bags || []).map((b) => ({
+    product: String(labels.product || '').toUpperCase(),
+    farmerId: labels.farmerCode || '',
+    mass: formatMass(b.weight_kg),
+    bagNumber: String(b.bag_number),
+    date: dateText,
+    bagCode: b.bag_code,
+  }));
+}
+
+function printBagStickers(labels) {
+  const rows = stickerRows(labels);
+  if (!rows.length) return;
+
+  const stickerHeightMm = 50;
+  const gapMm = 2;
+  const pageWidthMm = 100;
+  const pageHeightMm = rows.length * stickerHeightMm + Math.max(0, rows.length - 1) * gapMm;
+
+  const stickers = rows
+    .map((row) => {
+      const cells = [
+        ['PRODUCT:', row.product],
+        ['FARMER I.D:', row.farmerId],
+        ['MASS:', row.mass],
+        ['BAG NO:', row.bagNumber],
+        ['DATE:', row.date],
+      ]
+        .map(
+          ([label, value], cellIndex) => `
+            <div class="col${cellIndex === 4 ? ' last' : ''}">
+              <div class="value">${escapeHtml(value)}</div>
+              <div class="label">${escapeHtml(label)}</div>
+            </div>`
+        )
+        .join('');
+      return `<section class="sticker">${cells}</section>`;
+    })
+    .join('');
+
+  const html = `<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Bag stickers</title>
+  <style>
+    @page { size: ${pageWidthMm}mm ${pageHeightMm}mm; margin: 0; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: white; }
+    .sticker {
+      width: ${pageWidthMm}mm;
+      height: ${stickerHeightMm}mm;
+      display: flex;
+      border: 2.5px solid #1b7a32;
+      border-radius: 5mm;
+      overflow: hidden;
+      background: white;
+      font-family: Arial, Helvetica, sans-serif;
+      break-inside: avoid;
+      page-break-inside: avoid;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+    .sticker + .sticker { margin-top: ${gapMm}mm; }
+    .col {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      border-right: 1.5px solid #1b7a32;
+    }
+    .col.last { border-right: none; }
+    .value {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 1.5mm;
+      font-weight: 800;
+      font-size: 11pt;
+      line-height: 1.15;
+      text-transform: uppercase;
+      word-break: break-word;
+    }
+    .label {
+      background: #1b7a32;
+      color: white;
+      text-align: center;
+      font-weight: 800;
+      font-size: 7pt;
+      letter-spacing: 0.2px;
+      padding: 1.6mm 0.5mm;
+    }
+  </style>
+</head>
+<body>
+  ${stickers}
+</body>
+</html>`;
+
+  const frame = document.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.position = 'fixed';
+  frame.style.right = '0';
+  frame.style.bottom = '0';
+  frame.style.width = '0';
+  frame.style.height = '0';
+  frame.style.border = '0';
+  document.body.appendChild(frame);
+
+  const win = frame.contentWindow;
+  const doc = win.document;
+  doc.open();
+  doc.write(html);
+  doc.close();
+
+  const cleanup = () => {
+    if (frame.parentNode) frame.parentNode.removeChild(frame);
+  };
+  win.onafterprint = cleanup;
+  setTimeout(() => {
+    win.focus();
+    win.print();
+    setTimeout(cleanup, 60000);
+  }, 300);
+}
+function BagSticker({ row }) {
+  const cells = [
+    ['PRODUCT:', row.product],
+    ['FARMER I.D:', row.farmerId],
+    ['MASS:', row.mass],
+    ['BAG NO:', row.bagNumber],
+    ['DATE:', row.date],
+  ];
+  return (
+    <div style={{ border: '3px solid #1b7a32', borderRadius: 14, overflow: 'hidden', background: 'white', display: 'flex', minHeight: 118 }}>
+      {cells.map(([label, value], index) => (
+        <div
+          key={label}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            borderRight: index === cells.length - 1 ? 'none' : '2px solid #1b7a32',
+          }}
+        >
+          <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: '6px 3px', fontWeight: 800, fontSize: 11, lineHeight: 1.15, textTransform: 'uppercase', wordBreak: 'break-word' }}>
+            {value}
+          </div>
+          <div style={{ background: '#1b7a32', color: 'white', textAlign: 'center', fontWeight: 800, fontSize: 8, padding: '5px 2px' }}>
+            {label}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function BuyingScreen({ agent, farmers, products, existingBags = [], purchases = [], onSaved }) {
   const [viewMode, setViewMode] = useState('form');
@@ -69,6 +254,7 @@ export default function BuyingScreen({ agent, farmers, products, existingBags = 
     }
 
     const purchaseUuid = makeUuid();
+    const purchasedAt = new Date().toISOString();
     const bagsDetail = finalBags.map((w, idx) => {
       const bagNum = todayCountForFarmer + idx + 1;
       return {
@@ -95,7 +281,7 @@ export default function BuyingScreen({ agent, farmers, products, existingBags = 
       price_per_kg: Number(pricePerKg),
       total_payment: finalPay,
       bags_detail: bagsDetail,
-      purchased_at: new Date().toISOString(),
+      purchased_at: purchasedAt,
       syncStatus: 'pending',
     });
 
@@ -105,6 +291,7 @@ export default function BuyingScreen({ agent, farmers, products, existingBags = 
       product: selectedProd,
       totalWeight: finalWeight,
       totalPay: finalPay,
+      purchasedAt,
       bags: bagsDetail,
     });
     setBags([]);
@@ -163,25 +350,31 @@ export default function BuyingScreen({ agent, farmers, products, existingBags = 
   }
 
   if (savedLabels) {
+    const rows = stickerRows(savedLabels);
     return (
       <div>
-        <h2 className="page-title">Bag Batch Tags Ready</h2>
+        <h2 className="page-title">Bag stickers ready</h2>
         <div className="success-card" style={{ textAlign: 'left' }}>
-          <h3 style={{ textAlign: 'center' }}>✅ Purchase &amp; Bag Codes Saved!</h3>
+          <h3 style={{ textAlign: 'center' }}>Purchase saved</h3>
           <p style={{ fontSize: 14, color: '#374151', marginBottom: 10, textAlign: 'center' }}>
             <strong>{savedLabels.farmerName}</strong> ({savedLabels.farmerCode}) • {savedLabels.product} •{' '}
             <strong>{savedLabels.totalWeight.toFixed(1)} kg</strong> (${savedLabels.totalPay.toFixed(2)})
           </p>
-          <p style={{ fontSize: 12, fontWeight: 700, color: '#14452b', marginBottom: 8 }}>WRITE THESE CODES ON THE PHYSICAL BAGS:</p>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 16 }}>
-            {savedLabels.bags.map((b) => (
-              <div key={b.bag_code} style={{ display: 'flex', justifyContent: 'space-between', background: 'white', border: '1px solid #16a34a', borderRadius: 8, padding: '8px 10px', fontSize: 13 }}>
-                <span style={{ fontFamily: 'monospace', fontWeight: 800, color: '#14452b' }}>{b.bag_code}</span>
-                <strong>{b.weight_kg} kg</strong>
+          <p style={{ fontSize: 12, fontWeight: 700, color: '#14452b', marginBottom: 8 }}>
+            {rows.length} sticker{rows.length === 1 ? '' : 's'} — one for each bag
+          </p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 16 }}>
+            {rows.map((row) => (
+              <div key={row.bagCode}>
+                <BagSticker row={row} />
+                <div style={{ fontSize: 10, color: '#6b7280', marginTop: 3, fontFamily: 'monospace' }}>{row.bagCode}</div>
               </div>
             ))}
           </div>
-          <button type="button" className="btn-primary" onClick={() => setSavedLabels(null)}>Record Next Purchase</button>
+          <button type="button" className="btn-primary" onClick={() => printBagStickers(savedLabels)} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+            <Printer size={18} /> Print stickers ({rows.length})
+          </button>
+          <button type="button" className="btn-primary" style={{ background: '#6b7280' }} onClick={() => setSavedLabels(null)}>Record Next Purchase</button>
         </div>
       </div>
     );
