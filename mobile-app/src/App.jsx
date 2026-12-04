@@ -43,6 +43,7 @@ export default function App() {
   const [toast, setToast] = useState('');
   const [farmersList, setFarmersList] = useState([]);
   const [bagsList, setBagsList] = useState([]);
+  const [purchasesList, setPurchasesList] = useState([]);
   const [updateInfo, setUpdateInfo] = useState(null);
 
   const [installPrompt, setInstallPrompt] = useState(null);
@@ -143,6 +144,7 @@ export default function App() {
             surveyTemplates: cfg.surveyTemplates || [],
             remoteFarmers: cfg.farmers || [],
             remoteBags: cfg.bags || [],
+            remotePurchases: cfg.purchases || [],
           };
           setSession(updatedSession);
           await db.meta.put({ key: 'session', value: updatedSession });
@@ -159,6 +161,14 @@ export default function App() {
       }
     }
     setFarmersList(mergedFarmers);
+
+    const mergedPurchases = [...localPurchases.reverse()];
+    for (const remoteP of updatedSession.remotePurchases || []) {
+      if (!mergedPurchases.some((p) => p.client_uuid === remoteP.client_uuid)) {
+        mergedPurchases.push(remoteP);
+      }
+    }
+    setPurchasesList(mergedPurchases);
 
     const localBags = [];
     for (const p of localPurchases) {
@@ -251,6 +261,7 @@ export default function App() {
       surveyTemplates: loginData.config.surveyTemplates || [],
       remoteFarmers: loginData.config.farmers || [],
       remoteBags: loginData.config.bags || [],
+      remotePurchases: loginData.config.purchases || [],
     };
     await db.meta.put({ key: 'session', value: newSession });
     setSession(newSession);
@@ -460,6 +471,7 @@ export default function App() {
             farmers={farmersList}
             products={products}
             existingBags={bagsList}
+            purchases={purchasesList}
             onSaved={handleAfterSave}
           />
         )}
