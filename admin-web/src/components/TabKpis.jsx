@@ -2,11 +2,9 @@ import {
   Users,
   Scale,
   DollarSign,
-  ClipboardList,
   ShoppingCart,
   MapPin,
   GraduationCap,
-  AlertTriangle,
   CheckCircle,
   Package,
   Truck,
@@ -34,7 +32,6 @@ export default function TabKpis({ tab, data }) {
   const purchases = data.purchases || [];
   const mappings = data.mappings || [];
   const trainings = data.trainings || [];
-  const surveys = data.surveys || [];
   const processing = data.processing || [];
   const inputs = data.inputSupplies || [];
 
@@ -66,13 +63,13 @@ export default function TabKpis({ tab, data }) {
   if (tab === 'farmers') {
     const male = farmers.filter((f) => (f.gender || 'Male') === 'Male').length;
     const female = farmers.filter((f) => f.gender === 'Female').length;
-    const organic = farmers.filter((f) => f.farmer_type === 'Organic').length;
+    const totalHa = farmers.reduce((s, f) => s + Number(f.hectares || 0), 0);
     const banked = farmers.filter((f) => f.has_bank_details).length;
     return (
       <div className="kpi-grid">
         <KpiCard label="Total Farmers" value={farmers.length} sub="Registered in field" icon={Users} color="#245c3c" />
         <KpiCard label="Gender Split" value={`${male} M / ${female} F`} sub="Male vs Female farmers" icon={Users} color="#1d63b8" />
-        <KpiCard label="Organic Farmers" value={organic} sub={`${farmers.length ? Math.round((organic / farmers.length) * 100) : 0}% of total`} icon={CheckCircle} color="#16a34a" />
+        <KpiCard label="Total Hectarage" value={`${totalHa.toFixed(2)} ha`} sub="Combined farm area" icon={MapPin} color="#16a34a" />
         <KpiCard label="With Bank Details" value={banked} sub={`${farmers.length - banked} without bank`} icon={DollarSign} color="#d97706" />
       </div>
     );
@@ -117,20 +114,6 @@ export default function TabKpis({ tab, data }) {
         <KpiCard label="Farmers Trained" value={uniqueTrainedFarmers} sub="Unique farmers reached" icon={Users} color="#245c3c" />
         <KpiCard label="Topics Taught" value={uniqueTopics} sub="From HQ curriculum" icon={CheckCircle} color="#1565c0" />
         <KpiCard label="Active Trainers" value={uniqueTrainers} sub="Field officers conducting sessions" icon={GraduationCap} color="#d97706" />
-      </div>
-    );
-  }
-
-  if (tab === 'surveys') {
-    const highPest = surveys.filter((s) => s.pest_pressure === 'High').length;
-    const lowNonePest = surveys.filter((s) => s.pest_pressure !== 'High').length;
-    const surveyTypes = new Set(surveys.map((s) => s.survey_title).filter(Boolean)).size;
-    return (
-      <div className="kpi-grid">
-        <KpiCard label="Surveys Completed" value={surveys.length} sub="Synced from field" icon={ClipboardList} color="#963718" />
-        <KpiCard label="High Pest Alerts" value={highPest} sub="Farms needing attention" icon={AlertTriangle} color="#dc2626" />
-        <KpiCard label="Healthy / Low Pest" value={lowNonePest} sub="Normal crop condition" icon={CheckCircle} color="#16a34a" />
-        <KpiCard label="Survey Campaigns" value={surveyTypes} sub="Distinct HQ surveys used" icon={ClipboardList} color="#1565c0" />
       </div>
     );
   }

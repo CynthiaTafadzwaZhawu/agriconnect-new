@@ -4,7 +4,6 @@ import {
   ShoppingCart,
   Map,
   GraduationCap,
-  ClipboardList,
   Settings,
   Home,
   Cloud,
@@ -26,7 +25,6 @@ import InputSupplyScreen from './screens/InputSupplyScreen';
 import BuyingScreen from './screens/BuyingScreen';
 import MappingScreen from './screens/MappingScreen';
 import TrainingScreen from './screens/TrainingScreen';
-import SurveyScreen from './screens/SurveyScreen';
 import ProcessingScreen from './screens/ProcessingScreen';
 
 const APP_VERSION = '1.0.0';
@@ -141,7 +139,6 @@ export default function App() {
             processingCenters: cfg.processingCenters || [],
             inputCatalog: cfg.inputCatalog || [],
             trainings: cfg.trainings || [],
-            surveyTemplates: cfg.surveyTemplates || [],
             remoteFarmers: cfg.farmers || [],
             remoteBags: cfg.bags || [],
             remotePurchases: cfg.purchases || [],
@@ -258,7 +255,6 @@ export default function App() {
       processingCenters: loginData.config.processingCenters || [],
       inputCatalog: loginData.config.inputCatalog || [],
       trainings: loginData.config.trainings || [],
-      surveyTemplates: loginData.config.surveyTemplates || [],
       remoteFarmers: loginData.config.farmers || [],
       remoteBags: loginData.config.bags || [],
       remotePurchases: loginData.config.purchases || [],
@@ -309,7 +305,6 @@ export default function App() {
     processingCenters,
     inputCatalog,
     trainings,
-    surveyTemplates,
   } = session;
 
   return (
@@ -339,9 +334,6 @@ export default function App() {
             </button>
             <button className="drawer-item" onClick={() => navigate('training')}>
               <GraduationCap size={18} /> Training &amp; Materials
-            </button>
-            <button className="drawer-item" onClick={() => navigate('survey')}>
-              <ClipboardList size={18} /> Field Survey
             </button>
             <button className="drawer-item" onClick={() => navigate('processing')}>
               <Settings size={18} /> Processing &amp; Packaging
@@ -483,14 +475,6 @@ export default function App() {
             agent={agent}
             farmers={farmersList}
             trainings={trainings}
-            onSaved={handleAfterSave}
-          />
-        )}
-        {screen === 'survey' && (
-          <SurveyScreen
-            agent={agent}
-            farmers={farmersList}
-            surveyTemplates={surveyTemplates || []}
             onSaved={handleAfterSave}
           />
         )}

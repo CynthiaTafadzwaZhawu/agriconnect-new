@@ -53,12 +53,8 @@ function DonutChart({ title, segments }) {
               offset += dash;
               return el;
             })}
-          <text x="58" y="55" textAnchor="middle" fontSize="18" fontWeight="800" fill="#111827">
-            {total}
-          </text>
-          <text x="58" y="70" textAnchor="middle" fontSize="10" fill="#6b7280">
-            TOTAL
-          </text>
+          <text x="58" y="55" textAnchor="middle" fontSize="18" fontWeight="800" fill="#111827">{total}</text>
+          <text x="58" y="70" textAnchor="middle" fontSize="10" fill="#6b7280">TOTAL</text>
         </svg>
 
         <div className="donut-legend">
@@ -91,13 +87,7 @@ function VerticalBarChart({ title, items }) {
           return (
             <div key={item.label} className="vbar-col">
               <div className="vbar-val">{item.display ?? item.value}</div>
-              <div
-                className="vbar-rect"
-                style={{
-                  height: `${barPx}px`,
-                  background: item.color,
-                }}
-              />
+              <div className="vbar-rect" style={{ height: `${barPx}px`, background: item.color }} />
               <div className="vbar-name">{item.label}</div>
             </div>
           );
@@ -110,10 +100,14 @@ function VerticalBarChart({ title, items }) {
 export default function OverviewSection({ data }) {
   const farmers = data.farmers || [];
   const purchases = data.purchases || [];
-  const surveys = data.surveys || [];
+  const inputSupplies = data.inputSupplies || [];
 
   const maleCount = farmers.filter((f) => (f.gender || 'Male') === 'Male').length;
   const femaleCount = farmers.filter((f) => f.gender === 'Female').length;
+
+  const marriedCount = farmers.filter((f) => f.marital_status === 'Married').length;
+  const singleCount = farmers.filter((f) => (f.marital_status || 'Single') === 'Single').length;
+  const otherMarital = farmers.length - marriedCount - singleCount;
 
   let under18 = 0;
   let age18to35 = 0;
@@ -126,10 +120,6 @@ export default function OverviewSection({ data }) {
     else if (age <= 35) age18to35++;
     else age36plus++;
   }
-
-  const organicCount = farmers.filter((f) => f.farmer_type === 'Organic').length;
-  const inorganicCount = farmers.filter((f) => f.farmer_type === 'Inorganic').length;
-  const bothCount = farmers.filter((f) => f.farmer_type === 'Both').length;
 
   const cropTotals = {};
   const wardMap = {};
@@ -151,13 +141,21 @@ export default function OverviewSection({ data }) {
     color: ['#245c3c', '#db2777', '#d97706', '#1d63b8'][idx % 4],
   }));
 
+  const inputTotals = {};
+  for (const inp of inputSupplies) {
+    const nm = inp.input_name || 'Other';
+    inputTotals[nm] = (inputTotals[nm] || 0) + Number(inp.total_value || 0);
+  }
+  const inputItems = Object.entries(inputTotals).map(([label, val], idx) => ({
+    label,
+    value: Math.round(val),
+    display: `$${val.toFixed(0)}`,
+    color: ['#047857', '#1565c0', '#d97706', '#7c3aed'][idx % 4],
+  }));
+
   const wardRows = Object.values(wardMap).sort((a, b) => b.kg - a.kg);
   const grandKg = wardRows.reduce((s, w) => s + w.kg, 0);
   const grandUsd = wardRows.reduce((s, w) => s + w.usd, 0);
-
-  const pestNone = surveys.filter((s) => s.pest_pressure === 'None').length;
-  const pestLow = surveys.filter((s) => s.pest_pressure === 'Low').length;
-  const pestHigh = surveys.filter((s) => s.pest_pressure === 'High').length;
 
   return (
     <>
@@ -171,11 +169,11 @@ export default function OverviewSection({ data }) {
         />
 
         <DonutChart
-          title="Organic vs Inorganic"
+          title="Farmers by Marital Status"
           segments={[
-            { label: 'Organic', value: organicCount, color: '#245c3c' },
-            { label: 'Inorganic', value: inorganicCount, color: '#d97706' },
-            { label: 'Both', value: bothCount, color: '#7c3aed' },
+            { label: 'Single', value: singleCount, color: '#245c3c' },
+            { label: 'Married', value: marriedCount, color: '#d97706' },
+            { label: 'Widowed/Divorced', value: otherMarital, color: '#7c3aed' },
           ]}
         />
 
@@ -193,44 +191,26 @@ export default function OverviewSection({ data }) {
       <div className="analytics-grid">
         <VerticalBarChart
           title="Produce Purchased by Crop (kg)"
-          items={
-            cropItems.length > 0
-              ? cropItems
-              : [{ label: 'No Data', value: 0, color: '#9ca3af' }]
-          }
+          items={cropItems.length > 0 ? cropItems : [{ label: 'No Data', value: 0, color: '#9ca3af' }]}
         />
 
         <VerticalBarChart
-          title="Crop Pest Pressure (Surveys)"
-          items={[
-            { label: 'None', value: pestNone, color: '#16a34a' },
-            { label: 'Low', value: pestLow, color: '#d97706' },
-            { label: 'High', value: pestHigh, color: '#dc2626' },
-          ]}
+          title="Input Supply Value Given ($)"
+          items={inputItems.length > 0 ? inputItems : [{ label: 'No Data', value: 0, color: '#9ca3af' }]}
         />
       </div>
 
-      {/* PRODUCE BY WARD (KG & TONNES) */}
       <div className="card">
         <h3>Produce Intake by Ward (kg &amp; Tonnes)</h3>
         <div className="table-wrap">
           <table>
             <thead>
-              <tr>
-                <th>Ward</th>
-                <th>City</th>
-                <th>Deliveries</th>
-                <th>Total (kg)</th>
-                <th>Total (Tonnes)</th>
-                <th>Total Payout</th>
-              </tr>
+              <tr><th>Ward</th><th>City</th><th>Deliveries</th><th>Total (kg)</th><th>Total (Tonnes)</th><th>Total Payout</th></tr>
             </thead>
             <tbody>
               {wardRows.map((w) => (
                 <tr key={w.ward}>
-                  <td><strong>{w.ward}</strong></td>
-                  <td>{w.city}</td>
-                  <td>{w.count}</td>
+                  <td><strong>{w.ward}</strong></td><td>{w.city}</td><td>{w.count}</td>
                   <td><strong>{w.kg.toFixed(1)} kg</strong></td>
                   <td><span className="badge badge-blue">{(w.kg / 1000).toFixed(3)} t</span></td>
                   <td>${w.usd.toFixed(2)}</td>
@@ -238,17 +218,11 @@ export default function OverviewSection({ data }) {
               ))}
               {wardRows.length > 0 && (
                 <tr style={{ background: '#ecfdf5', fontWeight: 800 }}>
-                  <td>GRAND TOTAL ({wardRows.length} Wards)</td>
-                  <td>-</td>
-                  <td>{purchases.length}</td>
-                  <td>{grandKg.toFixed(1)} kg</td>
-                  <td>{(grandKg / 1000).toFixed(3)} tonnes</td>
-                  <td>${grandUsd.toFixed(2)}</td>
+                  <td>GRAND TOTAL ({wardRows.length} Wards)</td><td>-</td><td>{purchases.length}</td>
+                  <td>{grandKg.toFixed(1)} kg</td><td>{(grandKg / 1000).toFixed(3)} tonnes</td><td>${grandUsd.toFixed(2)}</td>
                 </tr>
               )}
-              {wardRows.length === 0 && (
-                <tr><td colSpan="6">No ward intake data yet.</td></tr>
-              )}
+              {wardRows.length === 0 && <tr><td colSpan="6">No ward intake data yet.</td></tr>}
             </tbody>
           </table>
         </div>

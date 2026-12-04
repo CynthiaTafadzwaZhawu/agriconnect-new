@@ -4,7 +4,7 @@ import { db } from '../db';
 import { makeUuid, generateFarmerCode } from '../utils';
 
 export default function RegistrationScreen({ agent, wards, farmers = [], onSaved, onGoHome }) {
-  const [viewMode, setViewMode] = useState('form'); // 'form' | 'history'
+  const [viewMode, setViewMode] = useState('form');
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(null);
 
@@ -15,8 +15,6 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
   const [dob, setDob] = useState('');
   const [nationalId, setNationalId] = useState('');
   const [cellNumber, setCellNumber] = useState('');
-  const [hectares, setHectares] = useState('');
-  const [farmerType, setFarmerType] = useState('Organic');
   const [ward, setWard] = useState(wards[0]?.ward || '');
   const [hasBank, setHasBank] = useState(false);
   const [bankName, setBankName] = useState('');
@@ -57,8 +55,6 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
         date_of_birth: dob,
         national_id: cleanId,
         cell_number: cellNumber.trim(),
-        hectares: Number(hectares || 0),
-        farmer_type: farmerType,
         ward,
         city: agent.city,
         province: agent.province,
@@ -75,7 +71,6 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
       setDob('');
       setNationalId('');
       setCellNumber('');
-      setHectares('');
       setHasBank(false);
       setBankName('');
       setAccountNumber('');
@@ -96,8 +91,6 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
       date_of_birth: f.date_of_birth || '',
       national_id: f.national_id || '',
       cell_number: f.cell_number || '',
-      hectares: f.hectares || '',
-      farmer_type: f.farmer_type || 'Organic',
       ward: f.ward || wards[0]?.ward || '',
       has_bank_details: Boolean(f.has_bank_details),
       bank_name: f.bank_name || '',
@@ -122,8 +115,6 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
         date_of_birth: editing.date_of_birth,
         national_id: editing.national_id.trim().toUpperCase(),
         cell_number: editing.cell_number,
-        hectares: Number(editing.hectares || 0),
-        farmer_type: editing.farmer_type,
         ward: editing.ward,
         city: agent.city,
         province: agent.province,
@@ -151,7 +142,6 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
     }
   };
 
-  // EDIT FARMER VIEW
   if (editing) {
     return (
       <form onSubmit={saveEdit}>
@@ -163,24 +153,13 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
         </div>
         <div className="form-group"><label>First Name</label><input className="form-input" value={editing.first_name} onChange={(e) => setEditing({ ...editing, first_name: e.target.value })} /></div>
         <div className="form-group"><label>Surname</label><input className="form-input" value={editing.surname} onChange={(e) => setEditing({ ...editing, surname: e.target.value })} /></div>
-        <div className="two-col">
-          <div className="form-group"><label>Cell Number</label><input className="form-input" value={editing.cell_number} onChange={(e) => setEditing({ ...editing, cell_number: e.target.value })} /></div>
-          <div className="form-group"><label>Hectarage (ha)</label><input className="form-input" type="number" step="0.01" value={editing.hectares} onChange={(e) => setEditing({ ...editing, hectares: e.target.value })} /></div>
-        </div>
+        <div className="form-group"><label>Cell Number</label><input className="form-input" type="tel" value={editing.cell_number} onChange={(e) => setEditing({ ...editing, cell_number: e.target.value })} /></div>
         <div className="form-group"><label>National ID</label><input className="form-input" value={editing.national_id} onChange={(e) => setEditing({ ...editing, national_id: e.target.value.toUpperCase() })} /></div>
         <div className="form-group">
           <label>Ward</label>
           <select className="form-select" value={editing.ward} onChange={(e) => setEditing({ ...editing, ward: e.target.value })}>
             {wards.map((w) => <option key={w.id} value={w.ward}>{w.ward}</option>)}
           </select>
-        </div>
-        <div className="form-group">
-          <label>Farmer Type</label>
-          <div className="pill-group">
-            {['Organic', 'Inorganic', 'Both'].map((t) => (
-              <button type="button" key={t} className={`pill-option ${editing.farmer_type === t ? 'active' : ''}`} onClick={() => setEditing({ ...editing, farmer_type: t })}>{t}</button>
-            ))}
-          </div>
         </div>
         <label className="checkbox-row">
           <input type="checkbox" checked={editing.has_bank_details} onChange={(e) => setEditing({ ...editing, has_bank_details: e.target.checked })} />
@@ -197,7 +176,6 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
     );
   }
 
-  // FARMERS HISTORY LIST VIEW
   if (viewMode === 'history') {
     const q = search.trim().toLowerCase();
     const list = farmers.filter((f) => {
@@ -232,7 +210,9 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
             <div key={f.farmer_code} style={{ background: 'white', borderRadius: 12, padding: 14, border: '1px solid #e5e7eb', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
               <div>
                 <div style={{ fontWeight: 700, fontSize: 15 }}>{f.first_name} {f.surname}</div>
-                <div style={{ fontSize: 12, color: '#14452b', fontFamily: 'monospace', fontWeight: 700 }}>{f.farmer_code} • {f.ward || agent.city}</div>
+                <div style={{ fontSize: 12, color: '#14452b', fontFamily: 'monospace', fontWeight: 700 }}>
+                  {f.farmer_code} • {f.ward || agent.city} {Number(f.hectares) > 0 ? `• ${Number(f.hectares).toFixed(2)} ha` : ''}
+                </div>
                 <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2 }}>ID: {f.national_id} {f.cell_number ? `• ${f.cell_number}` : ''}</div>
               </div>
               <button
@@ -302,17 +282,9 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
         <label>ID Number (e.g. 63-2172505B42 or 63-989578-N-77)</label>
         <input className="form-input" placeholder="63-989578-N-77" maxLength={16} value={nationalId} onChange={(e) => setNationalId(e.target.value.toUpperCase())} />
       </div>
-      <div className="two-col">
-        <div className="form-group"><label>Cell Number</label><input className="form-input" type="tel" placeholder="0776501399" value={cellNumber} onChange={(e) => setCellNumber(e.target.value)} /></div>
-        <div className="form-group"><label>Hectarage (ha)</label><input className="form-input" type="number" step="0.01" placeholder="e.g. 0.10" value={hectares} onChange={(e) => setHectares(e.target.value)} /></div>
-      </div>
       <div className="form-group">
-        <label>Farmer Type</label>
-        <div className="pill-group">
-          {['Organic', 'Inorganic', 'Both'].map((t) => (
-            <button type="button" key={t} className={`pill-option ${farmerType === t ? 'active' : ''}`} onClick={() => setFarmerType(t)}>{t}</button>
-          ))}
-        </div>
+        <label>Cell Number</label>
+        <input className="form-input" type="tel" placeholder="0776501399" value={cellNumber} onChange={(e) => setCellNumber(e.target.value)} />
       </div>
       <div className="form-group">
         <label>Province &amp; City (Assigned)</label>

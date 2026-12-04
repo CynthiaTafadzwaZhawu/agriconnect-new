@@ -4,7 +4,7 @@ import { exportDatasetToExcel } from '../utils/exportExcel';
 
 export default function ExcelExportBar({ tab, data, selectedCity }) {
   const defaultDataset =
-    ['farmers', 'inputs', 'buying', 'mapping', 'training', 'surveys', 'processing'].includes(tab)
+    ['farmers', 'inputs', 'buying', 'mapping', 'training', 'processing'].includes(tab)
       ? tab
       : 'buying';
 
@@ -16,7 +16,7 @@ export default function ExcelExportBar({ tab, data, selectedCity }) {
   const [toDate, setToDate] = useState(todayStr);
 
   useEffect(() => {
-    if (['farmers', 'inputs', 'buying', 'mapping', 'training', 'surveys', 'processing'].includes(tab)) {
+    if (['farmers', 'inputs', 'buying', 'mapping', 'training', 'processing'].includes(tab)) {
       setDataset(tab);
     }
   }, [tab]);
@@ -64,7 +64,6 @@ export default function ExcelExportBar({ tab, data, selectedCity }) {
           <option value="bags">Individual Tagged Bags</option>
           <option value="mapping">Farm GPS Mappings</option>
           <option value="training">Training Sessions</option>
-          <option value="surveys">Field Surveys &amp; Answers</option>
           <option value="processing">Processing &amp; Packaging</option>
         </select>
 

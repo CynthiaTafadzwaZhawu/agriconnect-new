@@ -31,14 +31,12 @@ export function FarmersTable({ farmers, farmerTotals }) {
   const [fromDate, setFromDate] = useState(new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));
   const [toDate, setToDate] = useState(new Date().toISOString().slice(0, 10));
   const [genderFilter, setGenderFilter] = useState('ALL');
-  const [typeFilter, setTypeFilter] = useState('ALL');
   const [wardFilter, setWardFilter] = useState('ALL');
 
   const wards = [...new Set(farmers.map((f) => f.ward).filter(Boolean))];
 
   const filtered = filterByDateRange(farmers, (f) => f.created_at, rangeMode, fromDate, toDate).filter((f) => {
     if (genderFilter !== 'ALL' && (f.gender || 'Male') !== genderFilter) return false;
-    if (typeFilter !== 'ALL' && f.farmer_type !== typeFilter) return false;
     if (wardFilter !== 'ALL' && f.ward !== wardFilter) return false;
     return true;
   });
@@ -52,9 +50,6 @@ export function FarmersTable({ farmers, farmerTotals }) {
           <select className="city-select" value={genderFilter} onChange={(e) => setGenderFilter(e.target.value)}>
             <option value="ALL">All Genders</option><option value="Male">Male</option><option value="Female">Female</option>
           </select>
-          <select className="city-select" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
-            <option value="ALL">All Types</option><option value="Organic">Organic</option><option value="Inorganic">Inorganic</option><option value="Both">Both</option>
-          </select>
           <select className="city-select" value={wardFilter} onChange={(e) => setWardFilter(e.target.value)}>
             <option value="ALL">All Wards</option>
             {wards.map((w) => <option key={w} value={w}>{w}</option>)}
@@ -66,8 +61,8 @@ export function FarmersTable({ farmers, farmerTotals }) {
         <table>
           <thead>
             <tr>
-              <th>Date</th><th>Farmer Code</th><th>Full Name</th><th>Gender</th><th>Marital</th>
-              <th>National ID</th><th>Type</th><th>City &amp; Ward</th><th>Bank Details</th><th>Total Sold</th>
+              <th>Date</th><th>Farmer / Grower Code</th><th>Full Name</th><th>Gender</th><th>Marital</th>
+              <th>National ID</th><th>Cell</th><th>Ha</th><th>City &amp; Ward</th><th>Bank Details</th><th>Total Sold</th>
             </tr>
           </thead>
           <tbody>
@@ -81,14 +76,15 @@ export function FarmersTable({ farmers, farmerTotals }) {
                   <td>{f.gender || 'Male'}</td>
                   <td>{f.marital_status || 'Single'}</td>
                   <td>{f.national_id}</td>
-                  <td><span className="badge badge-green">{f.farmer_type}</span></td>
+                  <td>{f.cell_number || '-'}</td>
+                  <td>{Number(f.hectares || 0).toFixed(2)} ha</td>
                   <td>{f.city || '-'} • {f.ward || '-'}</td>
                   <td>{f.has_bank_details ? `${f.bank_name || 'Bank'} (${f.account_number || 'N/A'})` : 'None'}</td>
                   <td><strong>{stats.kg.toFixed(1)} kg</strong> (${stats.usd.toFixed(2)})</td>
                 </tr>
               );
             })}
-            {filtered.length === 0 && <tr><td colSpan="10">No farmers match those filters.</td></tr>}
+            {filtered.length === 0 && <tr><td colSpan="11">No farmers match those filters.</td></tr>}
           </tbody>
         </table>
       </div>
@@ -215,7 +211,7 @@ export function BuyingTable({ purchases, bags = [], onRefresh }) {
       <div className="card" style={{ borderColor: '#a7f3d0', background: '#f8fcf9' }}>
         <h3>🔍 Trace Bag Code or Farmer</h3>
         <p style={{ fontSize: 12, color: '#4b5563', marginBottom: 10 }}>
-          Search by <strong>Bag Batch Code</strong>, <strong>Farmer Code</strong>, or <strong>Farmer Name</strong>.
+          Search by <strong>Bag Batch Code</strong>, <strong>Farmer / Grower Code</strong>, or <strong>Farmer Name</strong>.
         </p>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <input className="inline-input" style={{ maxWidth: 380, background: 'white' }} placeholder="Enter Bag Code, Farmer Code, or Name..." value={traceQuery} onChange={(e) => setTraceQuery(e.target.value)} />
@@ -416,71 +412,7 @@ export function TrainingTable({ trainings }) {
   );
 }
 
-/* ================= 5. SURVEYS TABLE ================= */
-export function SurveysTable({ surveys }) {
-  const [rangeMode, setRangeMode] = useState('all');
-  const [fromDate, setFromDate] = useState(new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));
-  const [toDate, setToDate] = useState(new Date().toISOString().slice(0, 10));
-  const [surveyFilter, setSurveyFilter] = useState('ALL');
-  const [pestFilter, setPestFilter] = useState('ALL');
-
-  const surveyTitles = [...new Set(surveys.map((s) => s.survey_title || 'General Survey'))];
-  const filtered = filterByDateRange(surveys, (s) => s.created_at, rangeMode, fromDate, toDate).filter((s) => {
-    const title = s.survey_title || 'General Survey';
-    if (surveyFilter !== 'ALL' && title !== surveyFilter) return false;
-    if (pestFilter !== 'ALL' && s.pest_pressure !== pestFilter) return false;
-    return true;
-  });
-
-  return (
-    <div className="card">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
-        <h3 style={{ marginBottom: 0 }}>Crop Field Surveys ({filtered.length})</h3>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <DateFilterControls rangeMode={rangeMode} setRangeMode={setRangeMode} fromDate={fromDate} setFromDate={setFromDate} toDate={toDate} setToDate={setToDate} />
-          <select className="city-select" value={surveyFilter} onChange={(e) => setSurveyFilter(e.target.value)}>
-            <option value="ALL">All Survey Topics</option>
-            {surveyTitles.map((st) => <option key={st} value={st}>{st}</option>)}
-          </select>
-          <select className="city-select" value={pestFilter} onChange={(e) => setPestFilter(e.target.value)}>
-            <option value="ALL">All Pest Levels</option><option value="None">None</option><option value="Low">Low</option><option value="High">High</option>
-          </select>
-        </div>
-      </div>
-
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr><th>Date</th><th>Farmer Code</th><th>Farmer Name</th><th>City</th><th>HQ Survey</th><th>Pest Pressure</th><th>Question Answers &amp; Notes</th></tr>
-          </thead>
-          <tbody>
-            {filtered.map((s) => {
-              const ansObj = parseJsonSafe(s.answers, {});
-              const ansEntries = Array.isArray(ansObj) ? [] : Object.entries(ansObj || {});
-              return (
-                <tr key={s.id}>
-                  <td>{getRecordDateStr(s.created_at) || '-'}</td>
-                  <td><span className="code-pill">{s.farmer_code}</span></td>
-                  <td>{s.first_name ? `${s.first_name} ${s.surname}` : 'Field Entry'}</td>
-                  <td>{s.resolved_city || s.city || '-'}</td>
-                  <td><strong>{s.survey_title || 'General Survey'}</strong></td>
-                  <td><span className={`badge ${s.pest_pressure === 'High' ? 'badge-red' : s.pest_pressure === 'Low' ? 'badge-amber' : 'badge-green'}`}>{s.pest_pressure}</span></td>
-                  <td style={{ fontSize: 13 }}>
-                    {ansEntries.length > 0 ? ansEntries.map(([qText, aText]) => <div key={qText} style={{ marginBottom: 4 }}><strong>{qText}:</strong> {String(aText)}</div>) : <span>Growth Stage: {s.growth_stage}</span>}
-                    {s.general_notes && <div style={{ color: '#4b5563', marginTop: 4 }}><em>Notes: {s.general_notes}</em></div>}
-                  </td>
-                </tr>
-              );
-            })}
-            {filtered.length === 0 && <tr><td colSpan="7">No surveys match those filters.</td></tr>}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
-/* ================= 6. PROCESSING & PACKAGING TABLE ================= */
+/* ================= 5. PROCESSING & PACKAGING TABLE ================= */
 export function ProcessingTable({ processing }) {
   const [rangeMode, setRangeMode] = useState('all');
   const [fromDate, setFromDate] = useState(new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));
@@ -576,7 +508,7 @@ export function ProcessingTable({ processing }) {
   );
 }
 
-/* ================= 7. INPUT SUPPLY TABLE ================= */
+/* ================= 6. INPUT SUPPLY TABLE ================= */
 export function InputSupplyTable({ inputSupplies = [] }) {
   const [rangeMode, setRangeMode] = useState('all');
   const [fromDate, setFromDate] = useState(new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10));

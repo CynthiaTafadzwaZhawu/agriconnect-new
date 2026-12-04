@@ -3,7 +3,6 @@ import {
   ShoppingCart,
   Map,
   GraduationCap,
-  ClipboardList,
   Settings,
   Sprout,
 } from 'lucide-react';
@@ -15,7 +14,6 @@ export default function HomeGrid({ onSelect }) {
     { key: 'buying', title: 'Buying', sub: 'Batch bag weighing', bg: '#fff3e0', color: '#8d4b00', icon: ShoppingCart },
     { key: 'mapping', title: 'Farm Mapping', sub: 'GPS capture', bg: '#e3f2fd', color: '#1565c0', icon: Map },
     { key: 'training', title: 'Training', sub: 'Lessons & videos', bg: '#ede7f6', color: '#5e35b1', icon: GraduationCap },
-    { key: 'survey', title: 'Survey', sub: 'HQ surveys', bg: '#fbe9e7', color: '#963718', icon: ClipboardList },
     { key: 'processing', title: 'Processing', sub: 'Oil & packaging', bg: '#e0f2f1', color: '#00695c', icon: Settings },
   ];
 

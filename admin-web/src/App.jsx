@@ -5,7 +5,6 @@ import {
   ShoppingCart,
   Map as MapIcon,
   GraduationCap,
-  ClipboardList,
   Package,
   RefreshCw,
   Search,
@@ -26,7 +25,6 @@ import {
   BuyingTable,
   MappingTable,
   TrainingTable,
-  SurveysTable,
   ProcessingTable,
 } from './components/DataTables';
 
@@ -48,7 +46,6 @@ export default function App() {
       totalWeightKg: 0,
       totalSpentUsd: 0,
       totalTrainings: 0,
-      totalSurveys: 0,
       totalBatches: 0,
     },
     farmers: [],
@@ -57,7 +54,6 @@ export default function App() {
     bags: [],
     inputSupplies: [],
     trainings: [],
-    surveys: [],
     processing: [],
   });
 
@@ -69,7 +65,6 @@ export default function App() {
     inputCatalog: [],
     trainings: [],
     agents: [],
-    surveyTemplates: [],
     appReleases: [],
   });
 
@@ -101,7 +96,6 @@ export default function App() {
         inputCatalog: json.inputCatalog || [],
         trainings: json.trainings || [],
         agents: json.agents || [],
-        surveyTemplates: json.surveyTemplates || [],
         appReleases: json.appReleases || [],
       });
     } catch {
@@ -125,7 +119,6 @@ export default function App() {
   const bagsFiltered = (data.bags || []).filter(match);
   const mappingsFiltered = (data.mappings || []).filter(match);
   const trainingsFiltered = (data.trainings || []).filter(match);
-  const surveysFiltered = (data.surveys || []).filter(match);
   const processingFiltered = (data.processing || []).filter(match);
 
   const farmerTotals = {};
@@ -148,7 +141,6 @@ export default function App() {
     { id: 'buying', label: `Buying & Prices (${(data.purchases || []).length})`, icon: ShoppingCart },
     { id: 'mapping', label: `Farm Mapping (${(data.mappings || []).length})`, icon: MapIcon },
     { id: 'training', label: `Training (${(data.trainings || []).length})`, icon: GraduationCap },
-    { id: 'surveys', label: `Field Surveys (${(data.surveys || []).length})`, icon: ClipboardList },
     { id: 'processing', label: `Processing & Packaging (${(data.processing || []).length})`, icon: Package },
   ];
 
@@ -280,7 +272,6 @@ export default function App() {
         )}
         {tab === 'mapping' && <MappingTable mappings={mappingsFiltered} />}
         {tab === 'training' && <TrainingTable trainings={trainingsFiltered} />}
-        {tab === 'surveys' && <SurveysTable surveys={surveysFiltered} />}
         {tab === 'processing' && <ProcessingTable processing={processingFiltered} />}
       </main>
     </div>
