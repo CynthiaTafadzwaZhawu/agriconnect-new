@@ -40,6 +40,7 @@ function stickerRows(labels) {
   }));
 }
 
+
 function printBagStickers(labels) {
   const rows = stickerRows(labels);
   if (!rows.length) return;
@@ -66,6 +67,7 @@ function printBagStickers(labels) {
             </div>`
         )
         .join('');
+
       return `<section class="sticker">${cells}</section>`;
     })
     .join('');
@@ -75,33 +77,55 @@ function printBagStickers(labels) {
 <head>
   <meta charset="utf-8" />
   <title>Bag stickers</title>
+
   <style>
-    @page { size: ${pageWidthMm}mm ${pageHeightMm}mm; margin: 0; }
-    * { box-sizing: border-box; }
-    html, body { margin: 0; padding: 0; background: white; }
+    @page {
+      size: ${pageWidthMm}mm ${pageHeightMm}mm;
+      margin: 0;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: white;
+      width: ${pageWidthMm}mm;
+    }
+
     .sticker {
       width: ${pageWidthMm}mm;
       height: ${stickerHeightMm}mm;
       display: flex;
-      border: 2.5px solid #1b7a32;
+      border: 2.5px solid #000000;
       border-radius: 5mm;
       overflow: hidden;
       background: white;
       font-family: Arial, Helvetica, sans-serif;
       break-inside: avoid;
       page-break-inside: avoid;
-      break-after: avoid;
-      page-break-after: avoid;
     }
-    .sticker + .sticker { margin-top: ${gapMm}mm; }
+
+    .sticker + .sticker {
+      margin-top: ${gapMm}mm;
+    }
+
     .col {
       flex: 1;
       min-width: 0;
       display: flex;
       flex-direction: column;
-      border-right: 1.5px solid #1b7a32;
+      border-right: 1.5px solid #000000;
     }
-    .col.last { border-right: none; }
+
+    .col.last {
+      border-right: none;
+    }
+
     .value {
       flex: 1;
       display: flex;
@@ -114,9 +138,11 @@ function printBagStickers(labels) {
       line-height: 1.15;
       text-transform: uppercase;
       word-break: break-word;
+      color: #000000;
     }
+
     .label {
-      background: #1b7a32;
+      background: #000000;
       color: white;
       text-align: center;
       font-weight: 800;
@@ -126,12 +152,14 @@ function printBagStickers(labels) {
     }
   </style>
 </head>
+
 <body>
   ${stickers}
 </body>
 </html>`;
 
   const frame = document.createElement('iframe');
+
   frame.setAttribute('aria-hidden', 'true');
   frame.style.position = 'fixed';
   frame.style.right = '0';
@@ -139,24 +167,32 @@ function printBagStickers(labels) {
   frame.style.width = '0';
   frame.style.height = '0';
   frame.style.border = '0';
+
   document.body.appendChild(frame);
 
   const win = frame.contentWindow;
   const doc = win.document;
+
   doc.open();
   doc.write(html);
   doc.close();
 
   const cleanup = () => {
-    if (frame.parentNode) frame.parentNode.removeChild(frame);
+    if (frame.parentNode) {
+      frame.parentNode.removeChild(frame);
+    }
   };
+
   win.onafterprint = cleanup;
+
   setTimeout(() => {
     win.focus();
     win.print();
+
     setTimeout(cleanup, 60000);
   }, 300);
 }
+
 function BagSticker({ row }) {
   const cells = [
     ['PRODUCT:', row.product],
