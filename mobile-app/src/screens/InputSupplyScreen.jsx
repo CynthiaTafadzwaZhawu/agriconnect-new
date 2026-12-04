@@ -4,17 +4,17 @@ import { db } from '../db';
 import { API_URL } from '../sync';
 import { makeUuid } from '../utils';
 import FarmerCodeField from '../components/FarmerCodeField';
+import MobilePager from '../components/MobilePager';
 
 export default function InputSupplyScreen({ agent, farmers, inputCatalog = [], onSaved }) {
-  const [viewMode, setViewMode] = useState('form'); // 'form' | 'history'
+  const [viewMode, setViewMode] = useState('form');
   const [historyList, setHistoryList] = useState([]);
+  const [histPage, setHistPage] = useState(1);
 
   const [farmerCode, setFarmerCode] = useState('');
   const [inputName, setInputName] = useState(inputCatalog[0]?.name || '');
   const [unit, setUnit] = useState(inputCatalog[0]?.unit || 'kg');
-  const [unitCost, setUnitCost] = useState(inputCatalog[0]?.unit_cost ?? 0);
   const [quantity, setQuantity] = useState('');
-  const [supplyType, setSupplyType] = useState('Grant');
   const [suppliedAt, setSuppliedAt] = useState(new Date().toISOString().slice(0, 10));
   const [notes, setNotes] = useState('');
   const [savedCard, setSavedCard] = useState(null);
@@ -35,7 +35,7 @@ export default function InputSupplyScreen({ agent, farmers, inputCatalog = [], o
           }
         }
       } catch {
-        // fallback to cached
+        // fallback
       }
     } else {
       const cached = await db.meta.get(`inputs_${agent.city}`);
@@ -53,13 +53,8 @@ export default function InputSupplyScreen({ agent, farmers, inputCatalog = [], o
   const handleInputChange = (name) => {
     setInputName(name);
     const found = inputCatalog.find((i) => i.name === name);
-    if (found) {
-      setUnit(found.unit || 'kg');
-      setUnitCost(found.unit_cost ?? 0);
-    }
+    if (found) setUnit(found.unit || 'kg');
   };
-
-  const totalValue = Number((Number(quantity || 0) * Number(unitCost || 0)).toFixed(2));
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -75,15 +70,15 @@ export default function InputSupplyScreen({ agent, farmers, inputCatalog = [], o
       input_name: inputName,
       quantity: Number(quantity),
       unit,
-      unit_cost: Number(unitCost || 0),
-      total_value: totalValue,
-      supply_type: supplyType,
+      unit_cost: 0,
+      total_value: 0,
+      supply_type: 'Grant',
       supplied_at: suppliedAt,
       notes,
       syncStatus: 'pending',
     });
 
-    setSavedCard({ farmerCode, inputName, quantity, unit, supplyType, totalValue });
+    setSavedCard({ farmerCode, inputName, quantity, unit });
     setQuantity('');
     setNotes('');
     await onSaved(`Issued ${quantity} ${unit} of ${inputName} to ${farmerCode}!`);
@@ -91,11 +86,11 @@ export default function InputSupplyScreen({ agent, farmers, inputCatalog = [], o
   };
 
   if (viewMode === 'history') {
-    const totalValGiven = historyList.reduce((s, i) => s + Number(i.total_value || 0), 0);
+    const pageRows = historyList.slice((histPage - 1) * 10, histPage * 10);
     return (
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h2 className="page-title" style={{ marginBottom: 0 }}>Input History</h2>
+          <h2 className="page-title" style={{ marginBottom: 0 }}>Input History ({historyList.length})</h2>
           <button
             type="button"
             onClick={() => setViewMode('form')}
@@ -105,13 +100,8 @@ export default function InputSupplyScreen({ agent, farmers, inputCatalog = [], o
           </button>
         </div>
 
-        <div className="total-banner" style={{ marginTop: 0 }}>
-          <div style={{ fontSize: 13 }}>{historyList.length} Distributions in {agent.city}</div>
-          <div style={{ fontSize: 22, marginTop: 4 }}>Total Value: ${totalValGiven.toFixed(2)}</div>
-        </div>
-
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {historyList.map((i, idx) => (
+          {pageRows.map((i, idx) => (
             <div key={i.client_uuid || i.id || idx} style={{ background: 'white', borderRadius: 12, padding: 14, border: '1px solid #e5e7eb' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <strong style={{ fontSize: 15 }}>{i.input_name}</strong>
@@ -120,16 +110,17 @@ export default function InputSupplyScreen({ agent, farmers, inputCatalog = [], o
                 </span>
               </div>
               <div style={{ fontSize: 13, color: '#374151', marginTop: 4 }}>
-                Farmer: <strong>{i.farmer_code}</strong> • <strong>{Number(i.quantity).toFixed(1)} {i.unit}</strong> ({i.supply_type || 'Grant'})
+                Farmer: <strong>{i.farmer_code}</strong> • Amount: <strong>{Number(i.quantity).toFixed(1)} {i.unit}</strong>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 12, color: '#6b7280' }}>
-                <span>{String(i.supplied_at || i.created_at || '').slice(0, 10)}</span>
-                <strong style={{ color: '#14452b', fontSize: 13 }}>Value: ${Number(i.total_value || 0).toFixed(2)}</strong>
+              <div style={{ fontSize: 12, color: '#6b7280', marginTop: 4 }}>
+                Date: {String(i.supplied_at || i.created_at || '').slice(0, 10)}
               </div>
             </div>
           ))}
           {historyList.length === 0 && <p style={{ color: '#6b7280', fontSize: 13 }}>No input supplies recorded yet.</p>}
         </div>
+
+        <MobilePager page={histPage} total={historyList.length} onChange={setHistPage} />
       </div>
     );
   }
@@ -141,10 +132,9 @@ export default function InputSupplyScreen({ agent, farmers, inputCatalog = [], o
         <div className="success-card">
           <h3>✅ Input Supply Recorded!</h3>
           <p style={{ color: '#374151', fontSize: 15 }}>
-            Issued <strong>{savedCard.quantity} {savedCard.unit}</strong> of <strong>{savedCard.inputName}</strong> ({savedCard.supplyType})
+            Issued <strong>{savedCard.quantity} {savedCard.unit}</strong> of <strong>{savedCard.inputName}</strong>
           </p>
           <div className="success-code">{savedCard.farmerCode}</div>
-          <p style={{ color: '#4b5563', fontSize: 13, marginBottom: 16 }}>Estimated Value: ${savedCard.totalValue.toFixed(2)}</p>
           <button type="button" className="btn-primary" onClick={() => setSavedCard(null)}>Issue Another Input</button>
         </div>
       </div>
@@ -157,7 +147,7 @@ export default function InputSupplyScreen({ agent, farmers, inputCatalog = [], o
         <h2 className="page-title" style={{ marginBottom: 0 }}>Input Supply</h2>
         <button
           type="button"
-          onClick={() => { loadHistory(); setViewMode('history'); }}
+          onClick={() => { loadHistory(); setHistPage(1); setViewMode('history'); }}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 5, border: '1px solid #1d63b8', background: '#eff6ff', color: '#1d63b8', padding: '7px 12px', borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
         >
           <History size={14} /> History ({historyList.length})
@@ -171,7 +161,7 @@ export default function InputSupplyScreen({ agent, farmers, inputCatalog = [], o
           <select className="form-select" value={inputName} onChange={(e) => handleInputChange(e.target.value)}>
             <option value="">-- Select Input --</option>
             {inputCatalog.map((inp) => (
-              <option key={inp.id} value={inp.name}>{inp.name} ({inp.unit} • ${Number(inp.unit_cost || 0).toFixed(2)})</option>
+              <option key={inp.id} value={inp.name}>{inp.name} ({inp.unit})</option>
             ))}
           </select>
         ) : (
@@ -179,31 +169,14 @@ export default function InputSupplyScreen({ agent, farmers, inputCatalog = [], o
         )}
       </div>
 
-      <div className="two-col">
-        <div className="form-group">
-          <label>Quantity Given ({unit})</label>
-          <input className="form-input" type="number" step="0.01" placeholder="e.g. 10" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
-        </div>
-        <div className="form-group">
-          <label>Unit Value ($)</label>
-          <input className="form-input" value={unitCost} disabled />
-        </div>
-      </div>
-
       <div className="form-group">
-        <label>Distribution Terms</label>
-        <div className="two-col">
-          {['Grant', 'Credit'].map((t) => (
-            <button type="button" key={t} className={`pill-option ${supplyType === t ? 'active' : ''}`} onClick={() => setSupplyType(t)}>
-              {t === 'Grant' ? 'Free Grant' : 'Recoverable Credit'}
-            </button>
-          ))}
-        </div>
+        <label>Quantity Given ({unit})</label>
+        <input className="form-input" type="number" step="0.01" placeholder="e.g. 10" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
       </div>
 
       <div className="form-group"><label>Date Given</label><input className="form-input" type="date" value={suppliedAt} onChange={(e) => setSuppliedAt(e.target.value)} /></div>
       <div className="form-group"><label>Notes (Optional)</label><textarea className="form-textarea" rows={2} placeholder="Any remarks..." value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
-      <div className="total-banner">{quantity || 0} {unit} • Value: ${totalValue.toFixed(2)}</div>
+
       <button type="submit" className="btn-primary">Save Input Supply</button>
     </form>
   );

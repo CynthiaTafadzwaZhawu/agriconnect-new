@@ -4,6 +4,7 @@ import { db } from '../db';
 import { API_URL } from '../sync';
 import { makeUuid } from '../utils';
 import FarmerCodeField from '../components/FarmerCodeField';
+import MobilePager from '../components/MobilePager';
 
 const EARTH_R = 6371000;
 
@@ -57,8 +58,9 @@ function parseCoords(raw) {
 }
 
 export default function MappingScreen({ agent, farmers, onSaved }) {
-  const [viewMode, setViewMode] = useState('form'); // 'form' | 'history'
+  const [viewMode, setViewMode] = useState('form');
   const [historyList, setHistoryList] = useState([]);
+  const [histPage, setHistPage] = useState(1);
 
   const [farmerCode, setFarmerCode] = useState('');
   const [points, setPoints] = useState([]);
@@ -257,6 +259,9 @@ export default function MappingScreen({ agent, farmers, onSaved }) {
     }, 350);
   };
 
+  const areaHa = calcAreaHectares(points);
+  const perimeterM = calcPerimeterMeters(points, closed);
+
   const handleSave = async () => {
     if (!farmerCode || points.length < 3) {
       alert('Select a Farmer and capture at least 3 boundary points (or tap Simulate Irregular Walk if indoors).');
@@ -269,6 +274,7 @@ export default function MappingScreen({ agent, farmers, onSaved }) {
       city: agent.city,
       coordinates: points,
       point_count: points.length,
+      area_hectares: Number(areaHa.toFixed(2)),
       syncStatus: 'pending',
     });
     setPoints([]);
@@ -278,9 +284,6 @@ export default function MappingScreen({ agent, farmers, onSaved }) {
     await onSaved(`Farm Mapping (${areaHa.toFixed(2)} ha) saved for ${farmerCode}!`);
     await loadHistory();
   };
-
-  const areaHa = calcAreaHectares(points);
-  const perimeterM = calcPerimeterMeters(points, closed);
 
   const renderMiniSvg = (coords) => {
     if (!coords || coords.length < 2) return null;
@@ -307,10 +310,11 @@ export default function MappingScreen({ agent, farmers, onSaved }) {
   };
 
   if (viewMode === 'history') {
+    const pageRows = historyList.slice((histPage - 1) * 10, histPage * 10);
     return (
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h2 className="page-title" style={{ marginBottom: 0 }}>Mapping History</h2>
+          <h2 className="page-title" style={{ marginBottom: 0 }}>Mapping History ({historyList.length})</h2>
           <button
             type="button"
             onClick={() => setViewMode('form')}
@@ -321,9 +325,9 @@ export default function MappingScreen({ agent, farmers, onSaved }) {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {historyList.map((m, idx) => {
+          {pageRows.map((m, idx) => {
             const coords = parseCoords(m.coordinates);
-            const ha = calcAreaHectares(coords);
+            const ha = Number(m.area_hectares) > 0 ? Number(m.area_hectares) : calcAreaHectares(coords);
             return (
               <div key={m.client_uuid || m.id || idx} style={{ background: 'white', borderRadius: 12, padding: 12, border: '1px solid #e5e7eb', display: 'flex', gap: 12, alignItems: 'center' }}>
                 {renderMiniSvg(coords)}
@@ -346,6 +350,8 @@ export default function MappingScreen({ agent, farmers, onSaved }) {
           })}
           {historyList.length === 0 && <p style={{ color: '#6b7280', fontSize: 13 }}>No farm mappings recorded yet.</p>}
         </div>
+
+        <MobilePager page={histPage} total={historyList.length} onChange={setHistPage} />
       </div>
     );
   }
@@ -414,7 +420,7 @@ export default function MappingScreen({ agent, farmers, onSaved }) {
         <h2 className="page-title" style={{ marginBottom: 0 }}>Farm Mapping</h2>
         <button
           type="button"
-          onClick={() => { loadHistory(); setViewMode('history'); }}
+          onClick={() => { loadHistory(); setHistPage(1); setViewMode('history'); }}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 5, border: '1px solid #1d63b8', background: '#eff6ff', color: '#1d63b8', padding: '7px 12px', borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
         >
           <History size={14} /> History ({historyList.length})

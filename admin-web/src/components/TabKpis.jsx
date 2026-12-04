@@ -47,15 +47,15 @@ export default function TabKpis({ tab, data }) {
   }
 
   if (tab === 'inputs') {
-    const totalVal = inputs.reduce((s, i) => s + Number(i.total_value || 0), 0);
     const uniqueFarmers = new Set(inputs.map((i) => i.farmer_code).filter(Boolean)).size;
-    const credits = inputs.filter((i) => i.supply_type === 'Credit').length;
+    const distinctItems = new Set(inputs.map((i) => i.input_name).filter(Boolean)).size;
+    const wardsReached = new Set(inputs.map((i) => i.ward).filter(Boolean)).size;
     return (
       <div className="kpi-grid">
-        <KpiCard label="Total Input Supplies" value={inputs.length} sub="Distributions recorded" icon={Sprout} color="#047857" />
+        <KpiCard label="Total Distributions" value={inputs.length} sub="Input supply records" icon={Sprout} color="#047857" />
         <KpiCard label="Farmers Supplied" value={uniqueFarmers} sub="Unique farmers supported" icon={Users} color="#245c3c" />
-        <KpiCard label="Total Input Value" value={`$${totalVal.toFixed(2)}`} sub="Estimated cost distributed" icon={DollarSign} color="#1565c0" />
-        <KpiCard label="Grants vs Credit" value={`${inputs.length - credits} / ${credits}`} sub="Free Grants vs Recoverable Credit" icon={CheckCircle} color="#d97706" />
+        <KpiCard label="Input Products Given" value={distinctItems} sub="Distinct items distributed" icon={Package} color="#1565c0" />
+        <KpiCard label="Wards Reached" value={wardsReached} sub="Active wards supplied" icon={MapPin} color="#d97706" />
       </div>
     );
   }
@@ -69,7 +69,7 @@ export default function TabKpis({ tab, data }) {
       <div className="kpi-grid">
         <KpiCard label="Total Farmers" value={farmers.length} sub="Registered in field" icon={Users} color="#245c3c" />
         <KpiCard label="Gender Split" value={`${male} M / ${female} F`} sub="Male vs Female farmers" icon={Users} color="#1d63b8" />
-        <KpiCard label="Total Hectarage" value={`${totalHa.toFixed(2)} ha`} sub="Combined farm area" icon={MapPin} color="#16a34a" />
+        <KpiCard label="Total Hectarage" value={`${totalHa.toFixed(2)} ha`} sub="From GPS farm mapping" icon={MapPin} color="#16a34a" />
         <KpiCard label="With Bank Details" value={banked} sub={`${farmers.length - banked} without bank`} icon={DollarSign} color="#d97706" />
       </div>
     );

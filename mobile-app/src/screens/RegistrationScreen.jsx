@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { Pencil, ArrowLeft, History } from 'lucide-react';
 import { db } from '../db';
 import { makeUuid, generateFarmerCode } from '../utils';
+import MobilePager from '../components/MobilePager';
 
 export default function RegistrationScreen({ agent, wards, farmers = [], onSaved, onGoHome }) {
   const [viewMode, setViewMode] = useState('form');
   const [search, setSearch] = useState('');
+  const [histPage, setHistPage] = useState(1);
   const [editing, setEditing] = useState(null);
 
   const [firstName, setFirstName] = useState('');
@@ -187,6 +189,7 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
         (f.ward || '').toLowerCase().includes(q)
       );
     });
+    const pageRows = list.slice((histPage - 1) * 10, histPage * 10);
 
     return (
       <div>
@@ -202,11 +205,16 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
         </div>
 
         <div className="form-group">
-          <input className="form-input" placeholder="Search name, code, ID, ward..." value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input
+            className="form-input"
+            placeholder="Search name, code, ID, ward..."
+            value={search}
+            onChange={(e) => { setSearch(e.target.value); setHistPage(1); }}
+          />
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {list.map((f) => (
+          {pageRows.map((f) => (
             <div key={f.farmer_code} style={{ background: 'white', borderRadius: 12, padding: 14, border: '1px solid #e5e7eb', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
               <div>
                 <div style={{ fontWeight: 700, fontSize: 15 }}>{f.first_name} {f.surname}</div>
@@ -226,6 +234,8 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
           ))}
           {list.length === 0 && <p style={{ color: '#6b7280', fontSize: 13 }}>No farmers found.</p>}
         </div>
+
+        <MobilePager page={histPage} total={list.length} onChange={setHistPage} />
       </div>
     );
   }
@@ -251,7 +261,7 @@ export default function RegistrationScreen({ agent, wards, farmers = [], onSaved
         <h2 className="page-title" style={{ marginBottom: 0 }}>Farmer Registration</h2>
         <button
           type="button"
-          onClick={() => setViewMode('history')}
+          onClick={() => { setHistPage(1); setViewMode('history'); }}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 5, border: '1px solid #1d63b8', background: '#eff6ff', color: '#1d63b8', padding: '7px 12px', borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
         >
           <History size={14} /> History ({farmers.length})

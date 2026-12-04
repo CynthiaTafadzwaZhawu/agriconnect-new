@@ -3,9 +3,11 @@ import { History } from 'lucide-react';
 import { db } from '../db';
 import { makeUuid, buildBagCode } from '../utils';
 import FarmerCodeField from '../components/FarmerCodeField';
+import MobilePager from '../components/MobilePager';
 
 export default function BuyingScreen({ agent, farmers, products, existingBags = [], purchases = [], onSaved }) {
-  const [viewMode, setViewMode] = useState('form'); // 'form' | 'history'
+  const [viewMode, setViewMode] = useState('form');
+  const [histPage, setHistPage] = useState(1);
   const [farmerCode, setFarmerCode] = useState('');
   const [selectedProd, setSelectedProd] = useState(products[0]?.name || '');
   const [pricePerKg, setPricePerKg] = useState(products[0]?.price_per_kg ?? '');
@@ -110,8 +112,8 @@ export default function BuyingScreen({ agent, farmers, products, existingBags = 
     onSaved(`Saved ${finalBags.length} tagged bag(s) = $${finalPay.toFixed(2)}!`);
   };
 
-  // READ-ONLY BUYING HISTORY VIEW
   if (viewMode === 'history') {
+    const pageRows = purchases.slice((histPage - 1) * 10, histPage * 10);
     return (
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
@@ -135,7 +137,7 @@ export default function BuyingScreen({ agent, farmers, products, existingBags = 
         </p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {purchases.map((p, idx) => (
+          {pageRows.map((p, idx) => (
             <div key={p.client_uuid || p.id || idx} style={{ background: 'white', borderRadius: 12, padding: 14, border: '1px solid #e5e7eb' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <strong style={{ fontSize: 15 }}>{p.produce_name}</strong>
@@ -154,6 +156,8 @@ export default function BuyingScreen({ agent, farmers, products, existingBags = 
           ))}
           {purchases.length === 0 && <p style={{ color: '#6b7280', fontSize: 13 }}>No purchases recorded in the last 7 days.</p>}
         </div>
+
+        <MobilePager page={histPage} total={purchases.length} onChange={setHistPage} />
       </div>
     );
   }
@@ -189,7 +193,7 @@ export default function BuyingScreen({ agent, farmers, products, existingBags = 
         <h2 className="page-title" style={{ marginBottom: 0 }}>Record Purchase</h2>
         <button
           type="button"
-          onClick={() => setViewMode('history')}
+          onClick={() => { setHistPage(1); setViewMode('history'); }}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 5, border: '1px solid #1d63b8', background: '#eff6ff', color: '#1d63b8', padding: '7px 12px', borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
         >
           <History size={14} /> History ({purchases.length})

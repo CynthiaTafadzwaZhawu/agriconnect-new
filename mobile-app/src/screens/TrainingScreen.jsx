@@ -3,10 +3,12 @@ import { History } from 'lucide-react';
 import { db } from '../db';
 import { API_URL } from '../sync';
 import { makeUuid } from '../utils';
+import MobilePager from '../components/MobilePager';
 
 export default function TrainingScreen({ agent, farmers, trainings, onSaved }) {
-  const [viewMode, setViewMode] = useState('form'); // 'form' | 'history'
+  const [viewMode, setViewMode] = useState('form');
   const [historyList, setHistoryList] = useState([]);
+  const [histPage, setHistPage] = useState(1);
 
   const [topic, setTopic] = useState(trainings[0]?.title || '');
   const [wardFilter, setWardFilter] = useState('ALL');
@@ -34,7 +36,7 @@ export default function TrainingScreen({ agent, farmers, trainings, onSaved }) {
           }
         }
       } catch {
-        // fallback to cached
+        // fallback
       }
     } else {
       const cached = await db.meta.get(`trainings_${agent.city}`);
@@ -129,10 +131,11 @@ export default function TrainingScreen({ agent, farmers, trainings, onSaved }) {
     selectedCodes.length + (manualCode.trim() && !selectedCodes.includes(manualCode.trim()) ? 1 : 0);
 
   if (viewMode === 'history') {
+    const pageRows = historyList.slice((histPage - 1) * 10, histPage * 10);
     return (
       <div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h2 className="page-title" style={{ marginBottom: 0 }}>Training History</h2>
+          <h2 className="page-title" style={{ marginBottom: 0 }}>Training History ({historyList.length})</h2>
           <button
             type="button"
             onClick={() => setViewMode('form')}
@@ -143,7 +146,7 @@ export default function TrainingScreen({ agent, farmers, trainings, onSaved }) {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {historyList.map((t, idx) => (
+          {pageRows.map((t, idx) => (
             <div key={t.client_uuid || t.id || idx} style={{ background: 'white', borderRadius: 12, padding: 14, border: '1px solid #e5e7eb' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <strong style={{ fontSize: 14 }}>{t.topic}</strong>
@@ -161,6 +164,8 @@ export default function TrainingScreen({ agent, farmers, trainings, onSaved }) {
           ))}
           {historyList.length === 0 && <p style={{ color: '#6b7280', fontSize: 13 }}>No training sessions recorded yet.</p>}
         </div>
+
+        <MobilePager page={histPage} total={historyList.length} onChange={setHistPage} />
       </div>
     );
   }
@@ -171,7 +176,7 @@ export default function TrainingScreen({ agent, farmers, trainings, onSaved }) {
         <h2 className="page-title" style={{ marginBottom: 0 }}>Group Training</h2>
         <button
           type="button"
-          onClick={() => { loadHistory(); setViewMode('history'); }}
+          onClick={() => { loadHistory(); setHistPage(1); setViewMode('history'); }}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 5, border: '1px solid #1d63b8', background: '#eff6ff', color: '#1d63b8', padding: '7px 12px', borderRadius: 999, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
         >
           <History size={14} /> History ({historyList.length})
@@ -182,24 +187,16 @@ export default function TrainingScreen({ agent, farmers, trainings, onSaved }) {
         <label>Training Program (Set by HQ)</label>
         <select className="form-select" value={topic} onChange={(e) => setTopic(e.target.value)}>
           <option value="">-- Select HQ Training --</option>
-          {trainings.map((t) => (
-            <option key={t.id} value={t.title}>{t.title}</option>
-          ))}
+          {trainings.map((t) => <option key={t.id} value={t.title}>{t.title}</option>)}
         </select>
       </div>
 
       {activeTraining && (activeTraining.material_content || activeTraining.material_file_url) && (
         <div style={{ background: '#eef7f1', border: '1px solid #a7f3d0', borderRadius: 12, padding: 14, marginBottom: 16 }}>
           <p style={{ fontSize: 12, fontWeight: 700, color: '#14452b', marginBottom: 6 }}>📚 HQ TRAINING MATERIAL</p>
-          {activeTraining.material_content && (
-            <p style={{ fontSize: 14, color: '#1f2937', whiteSpace: 'pre-line', marginBottom: 8 }}>{activeTraining.material_content}</p>
-          )}
-          {activeTraining.material_file_url && isVideo && (
-            <video controls style={{ width: '100%', borderRadius: 10, marginTop: 6, background: '#000' }} src={`${API_URL}${activeTraining.material_file_url}`} />
-          )}
-          {activeTraining.material_file_url && isImage && (
-            <img alt={activeTraining.material_file_name} style={{ width: '100%', borderRadius: 10, marginTop: 6 }} src={`${API_URL}${activeTraining.material_file_url}`} />
-          )}
+          {activeTraining.material_content && <p style={{ fontSize: 14, color: '#1f2937', whiteSpace: 'pre-line', marginBottom: 8 }}>{activeTraining.material_content}</p>}
+          {activeTraining.material_file_url && isVideo && <video controls style={{ width: '100%', borderRadius: 10, marginTop: 6, background: '#000' }} src={`${API_URL}${activeTraining.material_file_url}`} />}
+          {activeTraining.material_file_url && isImage && <img alt={activeTraining.material_file_name} style={{ width: '100%', borderRadius: 10, marginTop: 6 }} src={`${API_URL}${activeTraining.material_file_url}`} />}
           {activeTraining.material_file_url && !isVideo && !isImage && (
             <a href={`${API_URL}${activeTraining.material_file_url}`} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 6, background: '#245c3c', color: 'white', padding: '8px 12px', borderRadius: 8, fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>
               📄 Open {activeTraining.material_file_name}

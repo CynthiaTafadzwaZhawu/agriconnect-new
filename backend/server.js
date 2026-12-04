@@ -67,108 +67,6 @@ function getWardNumberStr(ward = '') {
 }
 
 async function initDatabase() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS farmers (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      client_uuid VARCHAR(64) NOT NULL UNIQUE,
-      farmer_code VARCHAR(30) NOT NULL,
-      first_name VARCHAR(100) NOT NULL,
-      surname VARCHAR(100) NOT NULL,
-      gender VARCHAR(20) DEFAULT 'Male',
-      marital_status VARCHAR(30) DEFAULT 'Single',
-      date_of_birth VARCHAR(20) NULL,
-      national_id VARCHAR(50) NULL,
-      farmer_type VARCHAR(50) DEFAULT 'Organic',
-      ward VARCHAR(100) NULL,
-      city VARCHAR(100) NULL,
-      province VARCHAR(100) NULL,
-      has_bank_details TINYINT(1) DEFAULT 0,
-      bank_name VARCHAR(100) NULL,
-      account_number VARCHAR(50) NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
-
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS farm_mappings (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      client_uuid VARCHAR(64) NOT NULL UNIQUE,
-      farmer_code VARCHAR(30) NOT NULL,
-      city VARCHAR(100) NULL,
-      coordinates JSON NULL,
-      point_count INT DEFAULT 0,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
-
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS purchases (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      client_uuid VARCHAR(64) NOT NULL UNIQUE,
-      farmer_code VARCHAR(30) NOT NULL,
-      city VARCHAR(100) NULL,
-      lot_code VARCHAR(40) NULL,
-      produce_name VARCHAR(100) NOT NULL,
-      weight_kg DECIMAL(10, 2) NOT NULL,
-      price_per_kg DECIMAL(10, 2) NOT NULL,
-      total_payment DECIMAL(10, 2) NOT NULL,
-      purchased_at VARCHAR(40) NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
-
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS trainings (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      client_uuid VARCHAR(64) NOT NULL UNIQUE,
-      farmer_code VARCHAR(30) NOT NULL,
-      city VARCHAR(100) NULL,
-      topic VARCHAR(150) NOT NULL,
-      trainer_name VARCHAR(100) NULL,
-      training_date VARCHAR(40) NULL,
-      notes TEXT NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
-
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS surveys (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      client_uuid VARCHAR(64) NOT NULL UNIQUE,
-      farmer_code VARCHAR(30) NOT NULL,
-      city VARCHAR(100) NULL,
-      survey_title VARCHAR(150) NULL,
-      growth_stage VARCHAR(50) NULL,
-      pest_pressure VARCHAR(50) NULL,
-      answers JSON NULL,
-      general_notes TEXT NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
-
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS processing_batches (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      client_uuid VARCHAR(64) NOT NULL UNIQUE,
-      batch_code VARCHAR(40) NOT NULL,
-      bag_code VARCHAR(40) NULL,
-      farmer_code VARCHAR(30) NULL,
-      city VARCHAR(100) NULL,
-      processing_center VARCHAR(120) NULL,
-      processed_product VARCHAR(120) NULL,
-      intake_weighing TINYINT(1) DEFAULT 0,
-      quality_grading TINYINT(1) DEFAULT 0,
-      milling_drying TINYINT(1) DEFAULT 0,
-      packaging TINYINT(1) DEFAULT 0,
-      package_weight_kg DECIMAL(10, 2) DEFAULT 0,
-      package_unit VARCHAR(30) DEFAULT 'kg',
-      dispatch_gmb TINYINT(1) DEFAULT 0,
-      bag_status VARCHAR(40) DEFAULT 'OK',
-      issue_note TEXT NULL,
-      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-    )
-  `);
-
   const alters = [
     'ALTER TABLE farmers ADD COLUMN province VARCHAR(100) NULL',
     'ALTER TABLE farmers ADD COLUMN gender VARCHAR(20) DEFAULT "Male"',
@@ -179,12 +77,10 @@ async function initDatabase() {
     'ALTER TABLE farmers ADD COLUMN bank_name VARCHAR(100) NULL',
     'ALTER TABLE farmers ADD COLUMN account_number VARCHAR(50) NULL',
     'ALTER TABLE farm_mappings ADD COLUMN city VARCHAR(100) NULL',
+    'ALTER TABLE farm_mappings ADD COLUMN area_hectares DECIMAL(10, 2) DEFAULT 0',
     'ALTER TABLE purchases ADD COLUMN city VARCHAR(100) NULL',
     'ALTER TABLE purchases ADD COLUMN lot_code VARCHAR(40) NULL',
     'ALTER TABLE trainings ADD COLUMN city VARCHAR(100) NULL',
-    'ALTER TABLE surveys ADD COLUMN city VARCHAR(100) NULL',
-    'ALTER TABLE surveys ADD COLUMN survey_title VARCHAR(150) NULL',
-    'ALTER TABLE surveys ADD COLUMN answers JSON NULL',
     'ALTER TABLE processing_batches ADD COLUMN city VARCHAR(100) NULL',
     'ALTER TABLE processing_batches ADD COLUMN processing_center VARCHAR(120) NULL',
     'ALTER TABLE processing_batches ADD COLUMN processed_product VARCHAR(120) NULL',
@@ -335,14 +231,6 @@ async function initDatabase() {
     )
   `);
 
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS survey_templates (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      title VARCHAR(150) NOT NULL UNIQUE,
-      questions JSON NOT NULL
-    )
-  `);
-
   const [[{ locCount }]] = await pool.query('SELECT COUNT(*) AS locCount FROM locations');
   if (locCount === 0) {
     await pool.query(`
@@ -480,13 +368,16 @@ app.post('/api/login', async (req, res) => {
     const [inputCatalog] = await pool.query('SELECT * FROM input_catalog ORDER BY name ASC');
     const [trainings] = await pool.query('SELECT * FROM training_catalog ORDER BY title ASC');
     const [farmers] = await pool.query('SELECT * FROM farmers WHERE city = ? ORDER BY created_at DESC', [agent.city]);
-    const [surveyTemplates] = await pool.query('SELECT * FROM survey_templates ORDER BY title ASC');
     const [bags] = await pool.query('SELECT * FROM purchase_bags WHERE city = ? ORDER BY created_at DESC LIMIT 200', [agent.city]);
+    const [purchases] = await pool.query(
+      'SELECT * FROM purchases WHERE city = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) ORDER BY created_at DESC LIMIT 200',
+      [agent.city]
+    );
 
     res.json({
       success: true,
       agent,
-      config: { wards, products, processedProducts, processingCenters, inputCatalog, trainings, farmers, surveyTemplates, bags },
+      config: { wards, products, processedProducts, processingCenters, inputCatalog, trainings, farmers, bags, purchases },
     });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -503,10 +394,13 @@ app.get('/api/mobile-config', async (req, res) => {
     const [inputCatalog] = await pool.query('SELECT * FROM input_catalog ORDER BY name ASC');
     const [trainings] = await pool.query('SELECT * FROM training_catalog ORDER BY title ASC');
     const [farmers] = await pool.query('SELECT * FROM farmers WHERE city = ? ORDER BY created_at DESC', [city || '']);
-    const [surveyTemplates] = await pool.query('SELECT * FROM survey_templates ORDER BY title ASC');
     const [bags] = await pool.query('SELECT * FROM purchase_bags WHERE city = ? ORDER BY created_at DESC LIMIT 200', [city || '']);
+    const [purchases] = await pool.query(
+      'SELECT * FROM purchases WHERE city = ? AND created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) ORDER BY created_at DESC LIMIT 200',
+      [city || '']
+    );
 
-    res.json({ wards, products, processedProducts, processingCenters, inputCatalog, trainings, farmers, surveyTemplates, bags });
+    res.json({ wards, products, processedProducts, processingCenters, inputCatalog, trainings, farmers, bags, purchases });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -522,12 +416,11 @@ app.get('/api/admin/config', async (req, res) => {
     const [inputCatalog] = await pool.query('SELECT * FROM input_catalog ORDER BY name');
     const [trainings] = await pool.query('SELECT * FROM training_catalog ORDER BY title');
     const [agents] = await pool.query('SELECT id, username, password, full_name, province, city FROM field_agents ORDER BY city');
-    const [surveyTemplates] = await pool.query('SELECT * FROM survey_templates ORDER BY title ASC');
     const [appReleases] = await pool.query('SELECT * FROM app_releases ORDER BY id DESC');
 
     res.json({
       locations, products, processedProducts, processingCenters,
-      inputCatalog, trainings, agents, surveyTemplates, appReleases,
+      inputCatalog, trainings, agents, appReleases,
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -688,25 +581,6 @@ app.delete('/api/admin/agents/:id', async (req, res) => {
   res.json({ success: true });
 });
 
-app.post('/api/admin/surveys', async (req, res) => {
-  const { title, questions } = req.body;
-  try {
-    await pool.query(
-      `INSERT INTO survey_templates (title, questions) VALUES (?, ?)
-       ON DUPLICATE KEY UPDATE questions = VALUES(questions)`,
-      [title.trim(), JSON.stringify(questions || [])]
-    );
-    res.json({ success: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.delete('/api/admin/surveys/:id', async (req, res) => {
-  await pool.query('DELETE FROM survey_templates WHERE id = ?', [req.params.id]);
-  res.json({ success: true });
-});
-
 app.put('/api/admin/bags/flag', async (req, res) => {
   const { bag_code, bag_status, issue_note } = req.body;
   try {
@@ -733,8 +607,6 @@ app.post('/api/admin/import', async (req, res) => {
 
   try {
     await conn.beginTransaction();
-
-    // Pre-fetch counts per district+ward for generating AMW5-0001 codes if missing
     const seqMap = {};
 
     const nextGrowerCode = async (district, ward) => {
@@ -759,20 +631,14 @@ app.post('/api/admin/import', async (req, res) => {
         const district = String(r.city || '').trim();
         const wardRaw = String(r.ward || '').trim();
 
-        // Skip TOTAL / empty summary rows
         if (province.toUpperCase() === 'TOTAL' || (!rawCode && !r.first_name && !district)) continue;
 
         const wardFormatted = wardRaw ? (wardRaw.toLowerCase().includes('ward') ? wardRaw : `Ward ${wardRaw}`) : '';
 
-        // 1. Auto-register Province -> District -> Ward
         if (province && district && wardFormatted) {
-          await conn.query(
-            'INSERT IGNORE INTO locations (province, city, ward) VALUES (?, ?, ?)',
-            [province, district, wardFormatted]
-          );
+          await conn.query('INSERT IGNORE INTO locations (province, city, ward) VALUES (?, ?, ?)', [province, district, wardFormatted]);
         }
 
-        // 2. Determine Grower Code (keep existing like AMW1-0001, or generate using company formula)
         const farmerCode = rawCode || (await nextGrowerCode(district, wardRaw));
         const firstName = String(r.first_name || r.remarks || 'Group Plot').trim();
         const surname = String(r.surname || (r.first_name ? '' : 'IRRB')).trim();
@@ -781,40 +647,25 @@ app.post('/api/admin/import', async (req, res) => {
 
         await conn.query(
           `INSERT INTO farmers
-          (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, cell_number, hectares, remarks, farmer_type, ward, city, province, has_bank_details, bank_name, account_number)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, cell_number, hectares, remarks, ward, city, province, has_bank_details, bank_name, account_number)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON DUPLICATE KEY UPDATE
-            first_name = VALUES(first_name),
-            surname = VALUES(surname),
+            first_name = VALUES(first_name), surname = VALUES(surname),
             cell_number = COALESCE(NULLIF(VALUES(cell_number), ''), cell_number),
             hectares = IF(VALUES(hectares) > 0, VALUES(hectares), hectares),
             remarks = COALESCE(NULLIF(VALUES(remarks), ''), remarks),
             ward = COALESCE(NULLIF(VALUES(ward), ''), ward),
             city = COALESCE(NULLIF(VALUES(city), ''), city)`,
           [
-            crypto.randomUUID(),
-            farmerCode,
-            firstName,
-            surname,
-            gender,
-            String(r.marital_status || 'Single').trim(),
-            String(r.date_of_birth || '').trim(),
-            String(r.national_id || 'N/A').trim(),
-            String(r.cell_number || '').trim(),
-            hectares,
-            String(r.remarks || '').trim(),
-            ['Organic', 'Inorganic', 'Both'].includes(r.farmer_type) ? r.farmer_type : 'Organic',
-            wardFormatted,
-            district,
-            province,
-            r.bank_name || r.account_number ? 1 : 0,
-            r.bank_name || null,
-            r.account_number || null,
+            crypto.randomUUID(), farmerCode, firstName, surname, gender,
+            String(r.marital_status || 'Single').trim(), String(r.date_of_birth || '').trim(),
+            String(r.national_id || 'N/A').trim(), String(r.cell_number || '').trim(),
+            hectares, String(r.remarks || '').trim(), wardFormatted, district, province,
+            r.bank_name || r.account_number ? 1 : 0, r.bank_name || null, r.account_number || null,
           ]
         );
         importedFarmers++;
 
-        // 3. Auto-populate Buying OR Input Supply from Quantity & Value
         const qty = cleanNumber(r.quantity);
         const val = cleanNumber(r.value);
         if (qty > 0 || val > 0) {
@@ -823,34 +674,13 @@ app.post('/api/admin/import', async (req, res) => {
             await conn.query(
               `INSERT INTO input_supplies (client_uuid, farmer_code, city, input_name, quantity, unit, unit_cost, total_value, supply_type, supplied_at, notes)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-              [
-                crypto.randomUUID(),
-                farmerCode,
-                district,
-                defaultCrop || 'Seedlings',
-                qty,
-                'Units',
-                unitRate,
-                val,
-                'Grant',
-                new Date().toISOString().slice(0, 10),
-                String(r.remarks || '').trim(),
-              ]
+              [crypto.randomUUID(), farmerCode, district, defaultCrop || 'Seedlings', qty, 'Units', unitRate, val, 'Grant', new Date().toISOString().slice(0, 10), String(r.remarks || '').trim()]
             );
           } else {
             await conn.query(
               `INSERT INTO purchases (client_uuid, farmer_code, city, produce_name, weight_kg, price_per_kg, total_payment, purchased_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-              [
-                crypto.randomUUID(),
-                farmerCode,
-                district,
-                defaultCrop || 'Birds Eye Chillies',
-                qty,
-                unitRate,
-                val,
-                new Date().toISOString().slice(0, 10),
-              ]
+              [crypto.randomUUID(), farmerCode, district, defaultCrop || 'Birds Eye Chillies', qty, unitRate, val, new Date().toISOString().slice(0, 10)]
             );
           }
           importedRecords++;
@@ -879,20 +709,17 @@ app.post('/api/admin/import', async (req, res) => {
 
         await conn.query(
           `INSERT INTO farmers
-          (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, cell_number, hectares, remarks, farmer_type, ward, city, province, has_bank_details, bank_name, account_number)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, cell_number, hectares, remarks, ward, city, province, has_bank_details, bank_name, account_number)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON DUPLICATE KEY UPDATE
-            first_name = VALUES(first_name),
-            surname = VALUES(surname),
-            ward = VALUES(ward),
-            city = VALUES(city)`,
+            first_name = VALUES(first_name), surname = VALUES(surname),
+            ward = VALUES(ward), city = VALUES(city)`,
           [
             crypto.randomUUID(), code, String(r.first_name || 'Group').trim(), String(r.surname || '').trim(),
             String(r.gender || '').toLowerCase() === 'female' ? 'Female' : 'Male',
             String(r.marital_status || 'Single').trim(), String(r.date_of_birth || '').trim(),
             String(r.national_id || 'N/A').trim(), String(r.cell_number || '').trim(),
             cleanNumber(r.hectares), String(r.remarks || '').trim(),
-            ['Organic', 'Inorganic', 'Both'].includes(r.farmer_type) ? r.farmer_type : 'Organic',
             wardFormatted, city, String(r.province || '').trim(),
             r.bank_name || r.account_number ? 1 : 0, r.bank_name || null, r.account_number || null,
           ]
@@ -909,11 +736,7 @@ app.post('/api/admin/import', async (req, res) => {
         await conn.query(
           `INSERT INTO purchases (client_uuid, farmer_code, city, produce_name, weight_kg, price_per_kg, total_payment, purchased_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            crypto.randomUUID(), String(r.farmer_code).trim(), String(r.city || '').trim(),
-            String(r.produce_name || defaultCrop || 'Rosella').trim(), w, p, finalTot,
-            r.purchased_at ? String(r.purchased_at) : new Date().toISOString().slice(0, 10),
-          ]
+          [crypto.randomUUID(), String(r.farmer_code).trim(), String(r.city || '').trim(), String(r.produce_name || defaultCrop || 'Rosella').trim(), w, p, finalTot, r.purchased_at ? String(r.purchased_at) : new Date().toISOString().slice(0, 10)]
         );
         importedRecords++;
       }
@@ -923,11 +746,7 @@ app.post('/api/admin/import', async (req, res) => {
         await conn.query(
           `INSERT INTO trainings (client_uuid, farmer_code, city, topic, trainer_name, training_date, notes)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [
-            crypto.randomUUID(), String(r.farmer_code).trim(), String(r.city || '').trim(),
-            String(r.topic).trim(), String(r.trainer_name || '').trim(),
-            String(r.training_date || new Date().toISOString().slice(0, 10)).trim(), String(r.notes || '').trim(),
-          ]
+          [crypto.randomUUID(), String(r.farmer_code).trim(), String(r.city || '').trim(), String(r.topic).trim(), String(r.trainer_name || '').trim(), String(r.training_date || new Date().toISOString().slice(0, 10)).trim(), String(r.notes || '').trim()]
         );
         importedRecords++;
       }
@@ -941,12 +760,7 @@ app.post('/api/admin/import', async (req, res) => {
         await conn.query(
           `INSERT INTO input_supplies (client_uuid, farmer_code, city, input_name, quantity, unit, unit_cost, total_value, supply_type, supplied_at, notes)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            crypto.randomUUID(), String(r.farmer_code).trim(), String(r.city || '').trim(),
-            String(r.input_name || 'Seedlings').trim(), qty, String(r.unit || 'kg').trim(),
-            cost, finalVal, String(r.supply_type || 'Grant').trim(),
-            String(r.supplied_at || new Date().toISOString().slice(0, 10)).trim(), String(r.notes || '').trim(),
-          ]
+          [crypto.randomUUID(), String(r.farmer_code).trim(), String(r.city || '').trim(), String(r.input_name || 'Seedlings').trim(), qty, String(r.unit || 'kg').trim(), cost, finalVal, String(r.supply_type || 'Grant').trim(), String(r.supplied_at || new Date().toISOString().slice(0, 10)).trim(), String(r.notes || '').trim()]
         );
         importedRecords++;
       }
@@ -970,7 +784,6 @@ app.post('/api/sync', async (req, res) => {
     mappings = [],
     purchases = [],
     trainings = [],
-    surveys = [],
     processing = [],
     inputSupplies = [],
   } = req.body;
@@ -983,26 +796,46 @@ app.post('/api/sync', async (req, res) => {
 
     for (const f of farmers) {
       await conn.query(
-        `INSERT IGNORE INTO farmers 
-        (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, cell_number, hectares, remarks, farmer_type, ward, city, province, has_bank_details, bank_name, account_number)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO farmers 
+        (client_uuid, farmer_code, first_name, surname, gender, marital_status, date_of_birth, national_id, cell_number, remarks, ward, city, province, has_bank_details, bank_name, account_number)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE
+          first_name = VALUES(first_name),
+          surname = VALUES(surname),
+          gender = VALUES(gender),
+          marital_status = VALUES(marital_status),
+          date_of_birth = VALUES(date_of_birth),
+          national_id = VALUES(national_id),
+          cell_number = VALUES(cell_number),
+          ward = VALUES(ward),
+          has_bank_details = VALUES(has_bank_details),
+          bank_name = VALUES(bank_name),
+          account_number = VALUES(account_number)`,
         [
           f.client_uuid, f.farmer_code, f.first_name, f.surname,
           f.gender || 'Male', f.marital_status || 'Single', f.date_of_birth || '',
-          f.national_id, f.cell_number || '', cleanNumber(f.hectares), f.remarks || '',
-          f.farmer_type || 'Organic', f.ward || '', f.city || '', f.province || '',
+          f.national_id, f.cell_number || '', f.remarks || '',
+          f.ward || '', f.city || '', f.province || '',
           f.has_bank_details ? 1 : 0, f.bank_name || null, f.account_number || null,
         ]
       );
       syncedUuids.push(f.client_uuid);
     }
 
+    // Save Farm Mapping AND automatically update farmer's hectares!
     for (const m of mappings) {
+      const ha = Number(m.area_hectares || 0);
       await conn.query(
-        `INSERT IGNORE INTO farm_mappings (client_uuid, farmer_code, city, coordinates, point_count)
-         VALUES (?, ?, ?, ?, ?)`,
-        [m.client_uuid, m.farmer_code, m.city || '', JSON.stringify(m.coordinates || []), m.point_count || 0]
+        `INSERT IGNORE INTO farm_mappings (client_uuid, farmer_code, city, coordinates, point_count, area_hectares)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [m.client_uuid, m.farmer_code, m.city || '', JSON.stringify(m.coordinates || []), m.point_count || 0, ha]
       );
+      if (ha > 0 && m.farmer_code) {
+        await conn.query(
+          'UPDATE farmers SET hectares = ? WHERE farmer_code = ?',
+          [ha, m.farmer_code]
+        );
+      }
       syncedUuids.push(m.client_uuid);
     }
 
@@ -1055,18 +888,6 @@ app.post('/api/sync', async (req, res) => {
         [t.client_uuid, t.farmer_code, t.city || '', t.topic, t.trainer_name || '', t.training_date || '', t.notes || '']
       );
       syncedUuids.push(t.client_uuid);
-    }
-
-    for (const s of surveys) {
-      await conn.query(
-        `INSERT IGNORE INTO surveys (client_uuid, farmer_code, city, survey_title, growth_stage, pest_pressure, answers, general_notes)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          s.client_uuid, s.farmer_code, s.city || '', s.survey_title || 'General Crop Survey',
-          s.growth_stage || 'N/A', s.pest_pressure || 'None', JSON.stringify(s.answers || {}), s.general_notes || '',
-        ]
-      );
-      syncedUuids.push(s.client_uuid);
     }
 
     for (const pr of processing) {
@@ -1167,15 +988,6 @@ app.get('/api/dashboard', async (req, res) => {
       hasCity ? [city] : []
     );
 
-    const [surveys] = await pool.query(
-      `SELECT s.*, f.first_name, f.surname, f.ward, COALESCE(NULLIF(s.city,''), f.city) AS resolved_city
-       FROM surveys s
-       LEFT JOIN farmers f ON s.farmer_code = f.farmer_code
-       ${hasCity ? "WHERE COALESCE(NULLIF(s.city,''), f.city) = ?" : ''}
-       ORDER BY s.created_at DESC`,
-      hasCity ? [city] : []
-    );
-
     const [processing] = hasCity
       ? await pool.query('SELECT * FROM processing_batches WHERE city = ? ORDER BY updated_at DESC', [city])
       : await pool.query('SELECT * FROM processing_batches ORDER BY updated_at DESC');
@@ -1196,7 +1008,6 @@ app.get('/api/dashboard', async (req, res) => {
         totalWeightKg,
         totalSpentUsd,
         totalTrainings: trainings.length,
-        totalSurveys: surveys.length,
         totalBatches: processing.length,
       },
       farmers,
@@ -1205,7 +1016,6 @@ app.get('/api/dashboard', async (req, res) => {
       bags,
       inputSupplies,
       trainings,
-      surveys,
       processing,
     });
   } catch (err) {
